@@ -17,6 +17,8 @@ In no particular order:
 - add a way to automatically download the curated data we don't want to keep inside the module due to maintenance burden (maybe a github action running periodically can update a json file or something)
 - burp suite pro plugin
 - add a switch to auto-redact sensitive information
+- add parsers for more input file types (burp XML, HAR, maybe more?)
+- add parsers for more output file types (ndjson, maybe more?)
 
 ## References
 
