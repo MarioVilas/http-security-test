@@ -66,14 +66,27 @@ Python 3.9 or later. The tool and the library depend only on the standard
 library.
 
 ```sh
-pip install git+https://github.com/MarioVilas/http-security-test
+pip install http-security-test
+```
+
+If you only want the `hst` command, [pipx](https://pipx.pypa.io/) installs it
+into an environment of its own:
+
+```sh
+pipx install http-security-test
 ```
 
 To check `preload` claims against the HSTS preload list browsers ship, install
 the optional extra:
 
 ```sh
-pip install "http-security-test[preload] @ git+https://github.com/MarioVilas/http-security-test"
+pip install "http-security-test[preload]"
+```
+
+To install the latest unreleased code instead:
+
+```sh
+pip install git+https://github.com/MarioVilas/http-security-test
 ```
 
 Both `hst` and `http-security-test` are installed as commands. They are the

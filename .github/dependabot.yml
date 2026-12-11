@@ -1,0 +1,8 @@
+# Bumps the SHA-pinned actions in .github/workflows/, rewriting the version
+# comment beside each pin, as a pull request to review.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

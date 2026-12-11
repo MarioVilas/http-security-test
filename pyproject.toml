@@ -6,10 +6,40 @@ build-backend = "hatchling.build"
 name = "http-security-test"
 version = "0.1.0"
 description = "HTTP security header analysis"
+readme = "README.md"
 requires-python = ">=3.9"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Mario Vilas", email = "mvilas@gmail.com" }]
+keywords = [
+    "security",
+    "http",
+    "headers",
+    "csp",
+    "hsts",
+    "cors",
+    "cookies",
+    "pentest",
+    "sarif",
+]
+# No "License ::" classifier: PEP 639 forbids one beside a license expression.
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Security",
+]
 
 [project.optional-dependencies]
 # Answers whether a domain claiming preload is on the list browsers ship. The
@@ -22,6 +52,8 @@ http-security-test = "http_security_test.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/MarioVilas/http-security-test"
+Source = "https://github.com/MarioVilas/http-security-test"
+Issues = "https://github.com/MarioVilas/http-security-test/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["http_security_test"]
@@ -31,6 +63,7 @@ include = [
     "/http_security_test",
     "/tests",
     "/LICENSE",
+    "/README.md",
     "/pyproject.toml",
     "/ruff.toml",
 ]

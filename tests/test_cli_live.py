@@ -19,6 +19,7 @@
 import email.message
 import http.client
 import http.server
+import io
 import socket
 import ssl
 import threading
@@ -156,7 +157,9 @@ def test_fetch_sends_the_user_agent_and_extra_headers():
 
 
 def test_fetch_treats_an_error_status_as_a_response():
-    error = urllib.error.HTTPError("https://example.com/", 403, "Forbidden", None, None)
+    # A real body, as urllib always supplies: on 3.9 an HTTPError built with
+    # fp=None cannot even be closed.
+    error = urllib.error.HTTPError("https://example.com/", 403, "Forbidden", None, io.BytesIO())
     error.headers = email.message.Message()
     opener = FakeOpener(error)
     facts, _item = live.fetch("https://example.com/", OPTIONS, opener=opener)[0]
@@ -316,10 +319,12 @@ def test_build_opener_installs_a_proxy_for_both_schemes():
 
 def test_build_opener_disables_verification_only_when_insecure():
     # The default opener also carries an HTTPSHandler with a context, so the
-    # test has to look at verify_mode rather than at whether one exists.
+    # test has to look at verify_mode rather than at whether one exists. Before
+    # 3.12 that default handler's context is None, which also means verifying.
     def verify_modes(options):
         opener, _ = live.build_opener(options)
-        return [h._context.verify_mode for h in opener.handlers if isinstance(h, urllib.request.HTTPSHandler)]
+        handlers = [h for h in opener.handlers if isinstance(h, urllib.request.HTTPSHandler)]
+        return [h._context.verify_mode for h in handlers if h._context is not None]
 
     assert ssl.CERT_NONE not in verify_modes(OPTIONS)
     assert ssl.CERT_NONE in verify_modes(OPTIONS._replace(insecure=True))
