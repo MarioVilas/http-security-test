@@ -298,6 +298,22 @@ def test_a_bare_host_target_becomes_https(capsys):
     assert seen == ["https://a.test"]
 
 
+def test_a_bare_host_reaches_sarif_as_an_absolute_uri(tmp_path, capsys):
+    # SARIF's analysisTarget.uri is result["target"], and a consumer such as
+    # GitHub code scanning reads a relative reference as a file path in the
+    # repository -- so `example.com` there would point at a file. Only the
+    # normalisation above prevents it; this pins that SARIF relies on it.
+    path = tmp_path / "out.sarif"
+    commands.do_scan(
+        parse(["scan", "-o", "sarif:%s" % path, "a.test"]),
+        source=lambda target, _options: (ok(target, pairs=WARNS),),
+    )
+    capsys.readouterr()
+    results = json.loads(path.read_text())["runs"][0]["results"]
+    assert results
+    assert {result["analysisTarget"]["uri"] for result in results} == {"https://a.test"}
+
+
 def test_the_plaintext_leg_is_analysed_as_insecure(capsys):
     # secure comes from this response's URL, not the typed target: HSTS
     # findings must stay suppressed on an http leg.

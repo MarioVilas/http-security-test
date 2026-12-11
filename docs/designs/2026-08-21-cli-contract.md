@@ -36,7 +36,8 @@ codes, failure classification.
 
 **Designed here, not built:** the `read` verb and its file sources (Burp XML,
 HAR, SAZ, WCAT), `--probe` (active tests), `--all-hops`, `--include-report-only`,
-`--unknown-headers`, `--retry`, the `sarif` and `ndjson` output formats.
+`--unknown-headers`, `--retry`, the `ndjson` output format. (`sarif` was
+reserved here and shipped later; see `2026-09-10-sarif-output.md`.)
 Reserved names are recorded so that adding them later is additive.
 
 **Out of scope entirely:** anything that changes the analyser. This document was
@@ -63,7 +64,7 @@ http_security_test/
 Flat, no subdirectories, mirroring the analyser — which is also flat. `sources/`
 and `formats/` become worth having at three implementations each; today they
 would be ceremony. When the HAR parser lands, `har.py` sits beside `live.py`;
-when SARIF lands, `sarif.py` sits beside `text.py`. Module names *are* the source
+SARIF landed as `sarif.py` beside `text.py`. Module names *are* the source
 and format names, so the eventual directory move is mechanical.
 
 Two of CLAUDE.md's naming rules are already applied and are the reason for some
@@ -451,7 +452,7 @@ into the format table's comment.
 | -------- | ---------------------------- | -------- |
 | `text`   | `.txt`, also accepts `.text` | v1       |
 | `json`   | `.json`                      | v1       |
-| `sarif`  | `.sarif`                     | reserved |
+| `sarif`  | `.sarif`                     | shipped  |
 | `ndjson` | `.ndjson`                    | reserved |
 
 A reserved format is rejected with "not implemented yet", not "invalid choice" —
@@ -463,8 +464,8 @@ report is suppressed**; you asked for machine output on the terminal and cannot
 have both interleaved. `-o -` alone is an error: stdout has no extension to
 infer from, so it must be spelled `-o json:-` (or `-j`).
 
-`-oA PREFIX` writes every *implemented* format: `PREFIX.txt` and `PREFIX.json`,
-later `PREFIX.sarif`. Files are overwritten rather than refused — these get
+`-oA PREFIX` writes every *implemented* format: `PREFIX.txt`, `PREFIX.json`
+and `PREFIX.sarif`. Files are overwritten rather than refused — these get
 re-run constantly, and nmap made the same call.
 
 Colour is purely a terminal property. File output is never coloured, so no
@@ -607,7 +608,12 @@ secrets, which is the class of guess this codebase rejects — see the critique 
 exists: `--raw` gives the actual request head with an explicit credential
 warning attached. One documented footgun beats two, one of them fuzzy. The same
 argument covers `-X`, `-H` and `--user-agent`, all of which change what comes
-back and none of which is recorded outside `--raw`.
+back and none of which was recorded outside `--raw` when this was written.
+**That has since moved:** the method is recorded as `source.method`, and the
+SARIF writer always projects the request and response headers into
+`webRequests`/`webResponses`, `--raw` or not, because `--raw` became an output
+filter rather than a capture switch (`2026-09-10-sarif-output.md`). The
+command line itself is still not recorded.
 
 **Any record of `--min-level`,** because it filters the terminal only.
 

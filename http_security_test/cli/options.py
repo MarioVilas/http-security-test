@@ -139,7 +139,7 @@ def _add_scan(verbs):
     output.add_argument(
         "--raw",
         action="store_true",
-        help="include the base64 raw blobs (CARRIES Set-Cookie / Authorization)",
+        help="include the base64 raw blobs",
     )
     output.add_argument(
         "--ignore-cookie",

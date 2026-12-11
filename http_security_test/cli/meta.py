@@ -27,6 +27,10 @@ from .. import SEVERITIES
 
 TOOL_NAME = "http-security-test"
 
+# Where a reader of an output file goes to find out what produced it. SARIF's
+# tool.driver.informationUri wants it; nothing else does yet.
+INFORMATION_URI = "https://github.com/MarioVilas/http-security-test"
+
 # The library's own severity table, reversed so a floor is a plain index
 # comparison ("at least this severe" becomes "index >= floor", which only
 # holds ascending). Deriving it from SEVERITIES rather than restating the

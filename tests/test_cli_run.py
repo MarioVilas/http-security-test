@@ -52,6 +52,21 @@ def test_an_analysed_result_names_the_target_the_operator_typed():
     assert result["source"]["url"] == "https://www.example.com/"
 
 
+def test_the_envelope_records_the_request_method():
+    # A HEAD scan and a GET scan used to produce indistinguishable documents:
+    # live.py put the method on the Request, report() emitted only the blobs
+    # for the request side, and Run carried no method at all.
+    result = run.analysed(_facts(method="HEAD"), REPORT)
+    assert result["source"]["method"] == "HEAD"
+
+
+def test_a_source_that_names_no_method_carries_no_method_key():
+    # Absent beats empty: a source that does not know the method says nothing
+    # rather than claiming None, the same rule `raw` follows.
+    result = run.analysed(_facts(), REPORT)
+    assert "method" not in result["source"]
+
+
 def test_the_source_carries_a_kind_discriminator():
     assert run.analysed(_facts(), REPORT)["source"]["kind"] == "live"
 

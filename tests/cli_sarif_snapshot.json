@@ -1,0 +1,1916 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "http-security-test",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/MarioVilas/http-security-test",
+          "semanticVersion": "0.1.0",
+          "rules": [
+            {
+              "id": "acac-ineffective",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Credentials",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Credentials",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acah-credentials-wildcard",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Headers",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Headers",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acam-credentials-wildcard",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Methods",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Methods",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acam-forbidden-method",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Methods",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Methods",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acao-credentials-wildcard",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Origin",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acao-invalid-origin",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Origin",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acao-multiple-origins",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Allow-Origin",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acao-null",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-942"
+                ],
+                "header": "Access-Control-Allow-Origin",
+                "consequences": [
+                  "cors-data-theft"
+                ]
+              }
+            },
+            {
+              "id": "acao-wildcard",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-942"
+                ],
+                "header": "Access-Control-Allow-Origin",
+                "consequences": [
+                  "cors-data-theft"
+                ]
+              }
+            },
+            {
+              "id": "aceh-credentials-wildcard",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Expose-Headers",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Expose-Headers",
+                "consequences": []
+              }
+            },
+            {
+              "id": "acma-invalid",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Access-Control-Max-Age",
+              "properties": {
+                "tags": [],
+                "header": "Access-Control-Max-Age",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coep-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Embedder-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "coep-missing",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Embedder-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "coep-no-isolation",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Cross-Origin-Embedder-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coep-report-to-undefined",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Cross-Origin-Embedder-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coep-ro-unenforced",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/cross-origin-embedder-policy-report-only",
+              "properties": {
+                "tags": [],
+                "header": "Cross-Origin-Embedder-Policy-Report-Only",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coep-unsafe-none",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Embedder-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "cookie-control-character",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [],
+                "header": "Set-Cookie",
+                "consequences": []
+              }
+            },
+            {
+              "id": "cookie-domain-broad",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "session-theft"
+                ],
+                "escalatable": true
+              }
+            },
+            {
+              "id": "cookie-domain-mismatch",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "session-theft"
+                ]
+              }
+            },
+            {
+              "id": "cookie-hidden-prefix",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "session-theft"
+                ]
+              }
+            },
+            {
+              "id": "cookie-no-httponly",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "session-theft"
+                ],
+                "escalatable": true
+              }
+            },
+            {
+              "id": "cookie-no-samesite",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-062",
+                  "external/cwe/cwe-352"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "csrf"
+                ],
+                "escalatable": true
+              }
+            },
+            {
+              "id": "cookie-no-secure",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319",
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "mitm",
+                  "session-theft"
+                ],
+                "escalatable": true
+              }
+            },
+            {
+              "id": "cookie-oversized",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [],
+                "header": "Set-Cookie",
+                "consequences": []
+              }
+            },
+            {
+              "id": "cookie-partitioned-insecure",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [],
+                "header": "Set-Cookie",
+                "consequences": []
+              }
+            },
+            {
+              "id": "cookie-persistent",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-204",
+                  "external/cwe/cwe-525",
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "session-theft",
+                  "cache-exposure"
+                ],
+                "escalatable": true
+              }
+            },
+            {
+              "id": "cookie-prefix-violated",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "session-theft"
+                ]
+              }
+            },
+            {
+              "id": "cookie-samesite-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-062",
+                  "external/cwe/cwe-352"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "csrf"
+                ]
+              }
+            },
+            {
+              "id": "cookie-samesite-none",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-062",
+                  "external/cwe/cwe-352"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "csrf"
+                ],
+                "escalatable": true
+              }
+            },
+            {
+              "id": "cookie-samesite-none-insecure",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-062",
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319",
+                  "external/cwe/cwe-352"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "csrf",
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "cookie-secure-over-plaintext",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319",
+                  "external/cwe/cwe-1004"
+                ],
+                "header": "Set-Cookie",
+                "consequences": [
+                  "mitm",
+                  "session-theft"
+                ]
+              }
+            },
+            {
+              "id": "cookie-unknown-attribute",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              "properties": {
+                "tags": [],
+                "header": "Set-Cookie",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coop-missing",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Opener-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Opener-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "coop-report-to-undefined",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Opener-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Cross-Origin-Opener-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coop-ro-unenforced",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/cross-origin-opener-policy-report-only",
+              "properties": {
+                "tags": [],
+                "header": "Cross-Origin-Opener-Policy-Report-Only",
+                "consequences": []
+              }
+            },
+            {
+              "id": "coop-unsafe-none",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Opener-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Opener-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "corp-cross-origin",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Resource-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Resource-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "corp-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Resource-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Resource-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "corp-missing",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Resource-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Resource-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "csd-empty",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Clear-Site-Data",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-204",
+                  "external/cwe/cwe-525"
+                ],
+                "header": "Clear-Site-Data",
+                "consequences": [
+                  "cache-exposure"
+                ]
+              }
+            },
+            {
+              "id": "csd-unknown-type",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Clear-Site-Data",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-204",
+                  "external/cwe/cwe-525"
+                ],
+                "header": "Clear-Site-Data",
+                "consequences": [
+                  "cache-exposure"
+                ]
+              }
+            },
+            {
+              "id": "csd-unquoted",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Clear-Site-Data",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-204",
+                  "external/cwe/cwe-525"
+                ],
+                "header": "Clear-Site-Data",
+                "consequences": [
+                  "cache-exposure"
+                ]
+              }
+            },
+            {
+              "id": "csp-deprecated-directive",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Content-Security-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "csp-frame-ancestors-wildcard",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-103",
+                  "external/capec/capec-222",
+                  "external/cwe/cwe-1021"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "clickjacking"
+                ]
+              }
+            },
+            {
+              "id": "csp-http-source",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-079",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "mitm",
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-invalid-keyword",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-ip-source",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Content-Security-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "csp-missing",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-missing-semicolon",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-no-base-uri",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-no-default-src",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-no-frame-ancestors",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-103",
+                  "external/capec/capec-222",
+                  "external/cwe/cwe-1021"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "clickjacking"
+                ]
+              }
+            },
+            {
+              "id": "csp-no-object-src",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-nonce-weak",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-plain-scheme",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-report-to-undefined",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Content-Security-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "csp-ro-unenforced",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy-Report-Only",
+              "properties": {
+                "tags": [],
+                "header": "Content-Security-Policy-Report-Only",
+                "consequences": []
+              }
+            },
+            {
+              "id": "csp-unknown-directive",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Content-Security-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "csp-unsafe-eval",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-unsafe-inline",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "csp-unsafe-inline-style",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-103",
+                  "external/cwe/cwe-200",
+                  "external/cwe/cwe-1021"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "clickjacking",
+                  "data-disclosure"
+                ]
+              }
+            },
+            {
+              "id": "csp-wildcard",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "ct-no-charset",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Type",
+              "properties": {
+                "tags": [],
+                "header": "Content-Type",
+                "consequences": []
+              }
+            },
+            {
+              "id": "duplicate-headers",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [],
+                "consequences": []
+              }
+            },
+            {
+              "id": "ect-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Expect-CT",
+              "properties": {
+                "tags": [],
+                "header": "Expect-CT",
+                "consequences": []
+              }
+            },
+            {
+              "id": "fp-conflicts",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/feature-policy",
+              "properties": {
+                "tags": [],
+                "header": "Feature-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "fp-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/feature-policy",
+              "properties": {
+                "tags": [],
+                "header": "Feature-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "fp-empty",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://http.dev/feature-policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Feature-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "fp-wildcard",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://http.dev/feature-policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Feature-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "hpkp-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://www.rfc-editor.org/rfc/rfc7469",
+              "properties": {
+                "tags": [],
+                "header": "Public-Key-Pins",
+                "consequences": []
+              }
+            },
+            {
+              "id": "hpkp-ro-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://www.rfc-editor.org/rfc/rfc7469",
+              "properties": {
+                "tags": [],
+                "header": "Public-Key-Pins-Report-Only",
+                "consequences": []
+              }
+            },
+            {
+              "id": "hsts-malformed",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-102",
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "hsts-max-age-short",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "hsts-max-age-zero",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-102",
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "hsts-missing",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-102",
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "hsts-no-include-subdomains",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "hsts-not-preloaded",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "hsts-preload-ineffective",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-117",
+                  "external/cwe/cwe-319"
+                ],
+                "header": "Strict-Transport-Security",
+                "consequences": [
+                  "mitm"
+                ]
+              }
+            },
+            {
+              "id": "ip-endpoints-undefined",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Integrity-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "ip-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Integrity-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "ip-no-blocked-destinations",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Integrity-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "ip-ro-unenforced",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy-Report-Only",
+              "properties": {
+                "tags": [],
+                "header": "Integrity-Policy-Report-Only",
+                "consequences": []
+              }
+            },
+            {
+              "id": "ip-sources-without-inline",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Integrity-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "ip-style-unsupported",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy",
+              "properties": {
+                "tags": [],
+                "header": "Integrity-Policy",
+                "consequences": []
+              }
+            },
+            {
+              "id": "ip-unknown-destination",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Integrity-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Integrity-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "p3p-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://www.w3.org/TR/P3P",
+              "properties": {
+                "tags": [],
+                "header": "P3P",
+                "consequences": []
+              }
+            },
+            {
+              "id": "pp-empty",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Permissions-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Permissions-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "pp-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Permissions-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Permissions-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "pp-legacy-syntax",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Permissions-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Permissions-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "pp-missing",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Permissions-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Permissions-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "pp-wildcard",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Permissions-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-732"
+                ],
+                "header": "Permissions-Policy",
+                "consequences": [
+                  "permission-abuse"
+                ]
+              }
+            },
+            {
+              "id": "re-endpoint-undeliverable",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Reporting-Endpoints",
+              "properties": {
+                "tags": [],
+                "header": "Reporting-Endpoints",
+                "consequences": []
+              }
+            },
+            {
+              "id": "re-ineffective",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Reporting-Endpoints",
+              "properties": {
+                "tags": [],
+                "header": "Reporting-Endpoints",
+                "consequences": []
+              }
+            },
+            {
+              "id": "re-invalid",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Reporting-Endpoints",
+              "properties": {
+                "tags": [],
+                "header": "Reporting-Endpoints",
+                "consequences": []
+              }
+            },
+            {
+              "id": "rp-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Referrer-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-200"
+                ],
+                "header": "Referrer-Policy",
+                "consequences": [
+                  "data-disclosure"
+                ]
+              }
+            },
+            {
+              "id": "rp-missing",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Referrer-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-200"
+                ],
+                "header": "Referrer-Policy",
+                "consequences": [
+                  "data-disclosure"
+                ]
+              }
+            },
+            {
+              "id": "rp-unsafe-url",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Referrer-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-200"
+                ],
+                "header": "Referrer-Policy",
+                "consequences": [
+                  "data-disclosure"
+                ]
+              }
+            },
+            {
+              "id": "rt-endpoint-undeliverable",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Report-To",
+              "properties": {
+                "tags": [],
+                "header": "Report-To",
+                "consequences": []
+              }
+            },
+            {
+              "id": "rt-ineffective",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Report-To",
+              "properties": {
+                "tags": [],
+                "header": "Report-To",
+                "consequences": []
+              }
+            },
+            {
+              "id": "rt-invalid",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Report-To",
+              "properties": {
+                "tags": [],
+                "header": "Report-To",
+                "consequences": []
+              }
+            },
+            {
+              "id": "sc2-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://www.rfc-editor.org/rfc/rfc2965",
+              "properties": {
+                "tags": [],
+                "header": "Set-Cookie2",
+                "consequences": []
+              }
+            },
+            {
+              "id": "xcsp-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/x-content-security-policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "X-Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "xcto-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-Content-Type-Options",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/capec/capec-209",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "X-Content-Type-Options",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "xcto-missing",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-Content-Type-Options",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/capec/capec-209",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "X-Content-Type-Options",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "xdo-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/x-download-options",
+              "properties": {
+                "tags": [],
+                "header": "X-Download-Options",
+                "consequences": []
+              }
+            },
+            {
+              "id": "xdpc-nonstandard",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-DNS-Prefetch-Control",
+              "properties": {
+                "tags": [],
+                "header": "X-DNS-Prefetch-Control",
+                "consequences": []
+              }
+            },
+            {
+              "id": "xfo-allow-from",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-Frame-Options",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-103",
+                  "external/capec/capec-222",
+                  "external/cwe/cwe-1021"
+                ],
+                "header": "X-Frame-Options",
+                "consequences": [
+                  "clickjacking"
+                ]
+              }
+            },
+            {
+              "id": "xfo-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-Frame-Options",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-103",
+                  "external/capec/capec-222",
+                  "external/cwe/cwe-1021"
+                ],
+                "header": "X-Frame-Options",
+                "consequences": [
+                  "clickjacking"
+                ]
+              }
+            },
+            {
+              "id": "xfo-missing",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-Frame-Options",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-103",
+                  "external/capec/capec-222",
+                  "external/cwe/cwe-1021"
+                ],
+                "header": "X-Frame-Options",
+                "consequences": [
+                  "clickjacking"
+                ]
+              }
+            },
+            {
+              "id": "xpcdp-all",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://http.dev/x-permitted-cross-domain-policies",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-942"
+                ],
+                "header": "X-Permitted-Cross-Domain-Policies",
+                "consequences": [
+                  "cors-data-theft"
+                ]
+              }
+            },
+            {
+              "id": "xpcdp-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/x-permitted-cross-domain-policies",
+              "properties": {
+                "tags": [],
+                "header": "X-Permitted-Cross-Domain-Policies",
+                "consequences": []
+              }
+            },
+            {
+              "id": "xpcdp-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://http.dev/x-permitted-cross-domain-policies",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-942"
+                ],
+                "header": "X-Permitted-Cross-Domain-Policies",
+                "consequences": [
+                  "cors-data-theft"
+                ]
+              }
+            },
+            {
+              "id": "xpcdp-policy-file",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/x-permitted-cross-domain-policies",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-942"
+                ],
+                "header": "X-Permitted-Cross-Domain-Policies",
+                "consequences": [
+                  "cors-data-theft"
+                ]
+              }
+            },
+            {
+              "id": "xwkcsp-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://http.dev/x-webkit-csp",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "X-WebKit-CSP",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "xxp-blocked",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-XSS-Protection",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "X-XSS-Protection",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
+              "id": "xxp-deprecated",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-XSS-Protection",
+              "properties": {
+                "tags": [],
+                "header": "X-XSS-Protection",
+                "consequences": []
+              }
+            },
+            {
+              "id": "xxp-enabled",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-XSS-Protection",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "X-XSS-Protection",
+                "consequences": [
+                  "xss"
+                ]
+              }
+            },
+            {
+              "id": "xxp-invalid",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/X-XSS-Protection",
+              "properties": {
+                "tags": [],
+                "header": "X-XSS-Protection",
+                "consequences": []
+              }
+            }
+          ],
+          "notifications": [
+            {
+              "id": "dns"
+            },
+            {
+              "id": "refused"
+            },
+            {
+              "id": "timeout"
+            },
+            {
+              "id": "reset"
+            },
+            {
+              "id": "tls"
+            },
+            {
+              "id": "protocol"
+            },
+            {
+              "id": "other"
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "startTimeUtc": "2026-09-14T10:00:00Z",
+          "endTimeUtc": "2026-09-14T10:00:01Z",
+          "executionSuccessful": true,
+          "toolExecutionNotifications": []
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "csp-unsafe-inline",
+          "ruleIndex": 60,
+          "level": "error",
+          "message": {
+            "text": "Content-Security-Policy: present but allows unsafe-inline in script-src"
+          },
+          "analysisTarget": {
+            "uri": "https://example.com"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://www.example.com/"
+                }
+              }
+            }
+          ],
+          "webRequest": {
+            "index": 0
+          },
+          "webResponse": {
+            "index": 0
+          },
+          "properties": {
+            "header": "Content-Security-Policy",
+            "data": {
+              "directives": [
+                "script-src"
+              ]
+            },
+            "consequences": [
+              "xss"
+            ]
+          }
+        }
+      ],
+      "webRequests": [
+        {
+          "target": "https://www.example.com/",
+          "method": "GET",
+          "headers": {
+            "Host": "www.example.com",
+            "User-Agent": "hst"
+          },
+          "properties": {
+            "kind": "live",
+            "hops": [
+              {
+                "from": "https://example.com",
+                "code": 301,
+                "to": "https://www.example.com/",
+                "followed": true
+              }
+            ],
+            "raw": "R0VUIC8gSFRUUC8xLjENCkhvc3Q6IHd3dy5leGFtcGxlLmNvbQ0KVXNlci1BZ2VudDogaHN0DQoNCg==",
+            "fidelity": "reconstructed"
+          }
+        }
+      ],
+      "webResponses": [
+        {
+          "statusCode": 200,
+          "reasonPhrase": "OK",
+          "headers": {
+            "Server": "nginx"
+          },
+          "properties": {
+            "raw": "SFRUUC8xLjEgMjAwIE9LDQpTZXJ2ZXI6IG5naW54DQo=",
+            "fidelity": "reconstructed"
+          }
+        }
+      ]
+    }
+  ]
+}

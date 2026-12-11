@@ -40,7 +40,7 @@ from . import outcome, scope
 # Everything the fetcher needs, so this module never sees an argparse Namespace.
 Options = collections.namedtuple(
     "Options",
-    "method headers user_agent timeout insecure proxy no_redirect max_redirects patterns raw",
+    "method headers user_agent timeout insecure proxy no_redirect max_redirects patterns",
 )
 
 
@@ -228,10 +228,15 @@ def fetch(target, options, opener=None, chain=None):
     # crossed the wire -- the real request carries `Accept-Encoding: identity`
     # (http.client.HTTPConnection.putrequest) and `Connection: close`
     # (urllib.request.AbstractHTTPHandler.do_open), and raw_request() emits
-    # neither. So the label is "reconstructed", never "capture", and only
-    # present at all when --raw asked for the bytes to be kept.
-    raw_response_text = raw_head(response) if options.raw else None
-    raw_request_text = raw_request(url, options) if options.raw else None
+    # neither. So the label is "reconstructed", never "capture".
+    #
+    # Built unconditionally. `--raw` decides whether a WRITER emits these, not
+    # whether the run records them: see writers.write()'s `blobs` argument. A
+    # flag named for an output cannot be allowed to decide what the document
+    # knows, or a writer can no longer derive anything from bytes it does not
+    # itself emit -- which is exactly what the SARIF header projection does.
+    raw_response_text = raw_head(response)
+    raw_request_text = raw_request(url, options)
 
     # Headers reach the analyser from response.headers.items() always,
     # --raw or not -- the reassembled text in raw_response_text is attached
@@ -245,7 +250,7 @@ def fetch(target, options, opener=None, chain=None):
         reason=reason,
         headers=list(response.headers.items()),
         raw=raw_response_text,
-        fidelity="reconstructed" if raw_response_text is not None else None,
+        fidelity="reconstructed",
     )
     # Same discipline on the request side, which used to be asymmetric: method
     # and headers came from Request.from_bytes(raw_request_text, ...) only
@@ -258,7 +263,7 @@ def fetch(target, options, opener=None, chain=None):
         method=options.method,
         headers=request_headers(url, options),
         raw=raw_request_text,
-        fidelity="reconstructed" if raw_request_text is not None else None,
+        fidelity="reconstructed",
     )
 
     facts = outcome.Run(
@@ -268,5 +273,6 @@ def fetch(target, options, opener=None, chain=None):
         status=status,
         reason=reason,
         hops=tuple(chain.hops) if chain is not None else (),
+        method=options.method,
     )
     return ((facts, Exchange(request_message, response_message)),)

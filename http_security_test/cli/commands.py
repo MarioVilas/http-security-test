@@ -181,7 +181,6 @@ def do_scan(args, source=None):
         no_redirect=args.no_redirect,
         max_redirects=args.max_redirects,
         patterns=patterns,
-        raw=args.raw,
     )
 
     started = run.timestamp()
@@ -219,11 +218,11 @@ def do_scan(args, source=None):
     write_failed = False
     for name, path in outputs:
         if path == "-":
-            writers.write(name, document, sys.stdout)
+            writers.write(name, document, sys.stdout, blobs=args.raw)
         else:
             try:
                 with open(path, "w", encoding="utf-8") as stream:
-                    writers.write(name, document, stream)
+                    writers.write(name, document, stream, blobs=args.raw)
             except OSError as error:
                 print("error: could not write %s: %s" % (path, error), file=sys.stderr)
                 write_failed = True

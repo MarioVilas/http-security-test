@@ -49,4 +49,9 @@ FAILURE_KINDS = ("dns", "refused", "timeout", "reset", "tls", "protocol", "other
 # happened -- these are facts about the fetch, kept apart from facts about the
 # message so run.analysed() has something to read even when there is no
 # message worth analysing.
-Run = collections.namedtuple("Run", "kind target url status reason hops", defaults=((),))
+#
+# `method` is last and defaults to None so adding it cannot renumber the
+# existing positional fields. A source that does not know its method -- a
+# format parser that recorded only a response -- simply leaves it unset, and
+# run.analysed() then writes no `method` key at all.
+Run = collections.namedtuple("Run", "kind target url status reason hops method", defaults=((), None))

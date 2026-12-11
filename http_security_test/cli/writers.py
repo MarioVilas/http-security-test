@@ -28,7 +28,7 @@ import collections
 import json
 import os
 
-from . import text
+from . import run, sarif, text
 
 
 class UsageError(Exception):
@@ -46,11 +46,12 @@ FORMATS = collections.OrderedDict(
     [
         ("text", Format("text", ".txt")),
         ("json", Format("json", ".json")),
+        ("sarif", Format("sarif", ".sarif")),
     ]
 )
 
 # Named so a user gets "not implemented yet" rather than "invalid choice".
-RESERVED = {"sarif": ".sarif", "ndjson": ".ndjson"}
+RESERVED = {"ndjson": ".ndjson"}
 
 KNOWN = tuple(FORMATS) + tuple(sorted(RESERVED))
 
@@ -97,21 +98,37 @@ def all_outputs(prefix):
     return [(fmt.name, prefix + fmt.extension) for fmt in FORMATS.values()]
 
 
-def _write_json(document, stream):
+def _write_json(document, stream, blobs):
+    if not blobs:
+        document = run.without_blobs(document)
     json.dump(document, stream, indent=2)
     stream.write("\n")
 
 
-def _write_text(document, stream):
+def _write_text(document, stream, blobs):
+    # `blobs` is accepted and ignored: the text report renders no raw bytes in
+    # any mode, so there is nothing for the policy to withhold. Uniform
+    # signatures are what let write() dispatch without special-casing.
+    del blobs
     # A file is evidence, so it is the complete rendering: no colour, no
     # --min-level floor, inventories and codes included. Terminal flags shape
     # the terminal only.
     stream.write(text.render(document, color=False, quiet=False, codes=True))
 
 
-_WRITERS = {"json": _write_json, "text": _write_text}
+def _write_sarif(document, stream, blobs):
+    json.dump(sarif.log(document, blobs=blobs), stream, indent=2)
+    stream.write("\n")
 
 
-def write(name, document, stream):
-    """Render the document to an open stream in the named format."""
-    _WRITERS[name](document, stream)
+_WRITERS = {"json": _write_json, "text": _write_text, "sarif": _write_sarif}
+
+
+def write(name, document, stream, blobs=True):
+    """Render the document to an open stream in the named format.
+
+    `blobs=False` withholds the base64 raw heads -- what `--raw` controls. It
+    is a property of the file being written, not of the run: the document
+    always carries them.
+    """
+    _WRITERS[name](document, stream, blobs)

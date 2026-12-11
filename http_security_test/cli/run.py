@@ -31,6 +31,7 @@ polymorphism lives in the document rather than the call graph, which is why
 there is no source registry.
 """
 
+import copy
 import datetime
 
 from . import meta
@@ -67,8 +68,14 @@ def analysed(facts, report):
 
     `facts` is the run's own record of the fetch -- `cli/outcome.py`'s `Run`,
     or anything else carrying the same `kind`, `target`, `url`, `status`,
-    `reason` and `hops` names. `report` is the library's document, unmutated;
-    the two are kept apart on purpose, per the module docstring.
+    `reason` and `hops` names, plus an optional `method`. `report` is the
+    library's document, unmutated; the two are kept apart on purpose, per the
+    module docstring.
+
+    `method` is read through `getattr` rather than named directly, because the
+    sentence above promises this reads names off anything that carries them --
+    a caller's own facts object written before the field existed must not
+    start raising.
 
     The full redirect chain is repeated on every result derived from a target
     rather than stored once. NDJSON is a reserved output format, and an NDJSON
@@ -79,6 +86,8 @@ def analysed(facts, report):
         source["status"] = facts.status
     if facts.reason:
         source["reason"] = facts.reason
+    if getattr(facts, "method", None):
+        source["method"] = facts.method
     source["hops"] = [_hop(hop) for hop in facts.hops]
     return {
         "outcome": "ok",
@@ -118,3 +127,34 @@ def run_document(results, started, finished):
         "run": {"started": started, "finished": finished},
         "results": list(results),
     }
+
+
+def without_blobs(document):
+    """The document with every raw blob and fidelity claim removed.
+
+    `--raw` names an output concern -- its help says "include the base64 raw
+    blobs" -- so the stripping belongs here, at write time, rather than in
+    live.py at capture time. A writer that needs the bytes to derive something
+    it does not itself emit (the SARIF header projection) can still read them.
+
+    A deep copy, because `-oA` renders one document several times and a writer
+    that stripped in place would empty the blobs for every writer after it.
+
+    Absent beats empty: a `request` block whose only content was the blob is
+    deleted rather than left as `{}`, which is what keeps a file written
+    without `--raw` byte-identical to what capture-time gating produced.
+    """
+    stripped = copy.deepcopy(document)
+    for result in stripped.get("results", []):
+        report = result.get("report")
+        if not report:
+            continue
+        for message in ("response", "request"):
+            block = report.get(message)
+            if block is None:
+                continue
+            block.pop("raw", None)
+            block.pop("fidelity", None)
+            if not block:
+                del report[message]
+    return stripped

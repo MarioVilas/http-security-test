@@ -43,6 +43,7 @@ cli/           the `hst` tool -- the only code here that opens a socket
   scope.py       host patterns -- where a redirect may wander
   live.py        the live source: urllib, redirects, TLS, proxy
   run.py         run_document(): results -> the JSON run envelope
+  sarif.py       log(): the run document -> SARIF 2.1.0
   text.py        render(): the human-readable report
   writers.py     format table, -o resolution, the writers
 ```
@@ -399,7 +400,13 @@ Decisions inside that shape, each of which had an alternative:
 
 The `raw` blobs are optional and the analyser never fetches anything, so they
 are whatever the caller hands over — `cli/live.py` is what supplies them for a
-live scan, and it does so only under `--raw`. Two things decided about them:
+live scan, and it does so **always**. `--raw` is an output filter, not a capture
+switch: it decides whether a *writer* emits the blobs (`run.without_blobs()`),
+never what the run records, because the SARIF writer derives its
+`webRequests`/`webResponses` header objects from those blobs whether or not it
+emits them. So a SARIF file carries `Authorization`, `Cookie` and `Set-Cookie`
+values without `--raw` — this tool never redacts, and `--raw` is a size
+control. Two things decided about them:
 
 - **The library does the base64**, from bytes or text, text encoded latin-1 to
   match what `parse_raw_headers()` decodes with. One encoding decision in one
@@ -454,8 +461,8 @@ shows the run; `-o FORMAT:PATH` (repeatable) and `-oA PREFIX` write files. With
 several simultaneous outputs the pipeline is *forced* to materialise one
 plain-data run document and render it N times, rather than letting a renderer
 walk live objects — the same discipline `reporting.py` imposes on the analyser,
-and the reason a SARIF writer will be a pure function over data that already
-exists. Corollaries: colour is a terminal property and never reaches a file,
+and the reason the SARIF writer (`cli/sarif.py`) is a pure function over data
+that already exists. Corollaries: colour is a terminal property and never reaches a file,
 and **`--min-level` filters the terminal only** so evidence files stay complete.
 
 **Exit codes are frozen.** 0 ran clean; 1 findings at or above `--fail-on`;
@@ -497,6 +504,10 @@ from"* stay true instead of being worked around, and it keeps the two
 contracts separable: `schema` versions the wrapper, `tool.version` versions the
 contents. The throwaway `scan.py` used to splice `result["url"] = final` into
 the document and label it "not part of the schema"; that hack is gone.
+**One write-time exception:** without `--raw`, a writer receives a deep copy
+from `run.without_blobs()` with `raw`/`fidelity` removed and an emptied
+`request` block deleted. The run document itself is never altered — the copy
+is what lets `-oA` hand the full document to every writer in turn.
 
 **`source.kind` is the discriminator, and it is where the next input format
 slots in.** A HAR result reads `{"kind": "har", "file": ..., "entry": 12, ...}`
@@ -1904,26 +1915,28 @@ can name": `information` alone names 91 headers and none of them resolve.
 **Layering:** four layers, lowest first — `core` (13 modules, `cookies.py`
 newly among them), `adaptors` (one module, `adaptors.py`, converting a dozen
 live HTTP libraries' response objects into `Request`/`Response`), `formats`
-(recorded, not built — see **Layout**), `cli` (10 modules, `cli/outcome.py`
-replacing `cli/exchange.py`). `__init__.py` exports the core only.
+(recorded, not built — see **Layout**), `cli` (11 modules, `cli/outcome.py`
+replacing `cli/exchange.py`, `cli/sarif.py` the newest). `__init__.py` exports the core only.
 `test_imports_only_ever_run_downhill` and
 `test_importing_the_library_does_not_import_the_adaptors_or_the_cli`
 (`tests/test_cli_structure.py`) pin both halves of the claim.
 
-**CLI:** `hst` ships the `scan` and `explain` verbs over 10 modules in `cli/`,
-standard library only. Reserved and documented but not implemented: the `read`
-verb and its file parsers, `--probe`, `--all-hops`, `--include-report-only`,
-`--unknown-headers`, `--retry`, scope exclusions, `-d/--data`, `--ignore-cookie`,
-and the `sarif` and `ndjson` output formats — the last two are *named* in
-`writers.RESERVED` so a user gets "not implemented yet" rather than "invalid
-choice", which is the whole of their implementation. Consequences and taxonomy
+**CLI:** `hst` ships the `scan` and `explain` verbs over 11 modules in `cli/`,
+standard library only, writing three formats: `text`, `json` and `sarif`
+(SARIF 2.1.0, `docs/designs/2026-09-10-sarif-output.md`; one rule per code,
+`webRequests`/`webResponses` cached once per target). Reserved and documented
+but not implemented: the `read` verb and its file parsers, `--probe`,
+`--all-hops`, `--include-report-only`, `--unknown-headers`, `--retry`, scope
+exclusions, `-d/--data`, `--ignore-cookie`, and the `ndjson` output format —
+*named* in `writers.RESERVED` so a user gets "not implemented yet" rather than
+"invalid choice", which is the whole of its implementation. Consequences and taxonomy
 references took **no
 new flag**: identifiers are cheap enough to emit unconditionally, and parking
 the long-form descriptions to land with the SARIF writer's `fullDescription`
 field removed the only thing a verbosity switch would have gated — do not
 reserve one now.
 
-**Tests:** 916 passing across 536 test functions, 122 of them CLI. `ruff check`
+**Tests:** 958 passing across 576 test functions, 162 of them CLI. `ruff check`
 clean. No test touches the network, with one deliberate exception: the redirect-
 limit test binds a loopback `http.server` on an ephemeral port, because urllib's
 own redirect bookkeeping cannot be tested any other way.

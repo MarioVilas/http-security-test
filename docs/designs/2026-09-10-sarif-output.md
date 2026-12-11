@@ -1,6 +1,7 @@
 # SARIF output
 
-2026-09-10. Status: design agreed, not implemented.
+2026-09-10. Status: implemented (`http_security_test/cli/sarif.py`, plan
+`docs/superpowers/plans/2026-09-14-sarif-output.md`).
 
 A third output format for `hst scan`, promoted from `writers.RESERVED`. It is a
 projection of the run document onto SARIF 2.1.0 and adds no analysis. One
@@ -269,9 +270,18 @@ subject is the finding's own `header` field, matching `text.py` — and correct
 for `duplicate-headers`, where `CODE_HEADER` is `None` and the finding's
 lowercased name is what actually repeated.
 
-`analysisTarget` is the target as given; `locations[0]` is the final URL after
-redirects. That is the distinction those two fields are defined for, and it
-lets one result record both what was asked for and what answered.
+`analysisTarget` is the target as requested; `locations[0]` is the final URL
+after redirects. That is the distinction those two fields are defined for, and
+it lets one result record both what was asked for and what answered.
+
+"As requested" means the **normalised absolute URL**, never the string as typed:
+`commands._targets()` turns `example.com` into `https://example.com` before
+anything is fetched or recorded, and that is what `result["target"]` holds. It
+matters here specifically. A bare `example.com` is a *relative* reference, and
+SARIF consumers resolve one against the repository — GitHub code scanning
+would read it as a file named `example.com` at the repository root.
+`test_a_bare_host_reaches_sarif_as_an_absolute_uri` pins it end to end. A
+future source (the `read` verb) must hand SARIF an absolute URL too.
 
 `ruleIndex` beside `ruleId` is redundancy the spec allows and worth paying: an
 array index instead of a scan of 119 descriptors, with the id keeping the file

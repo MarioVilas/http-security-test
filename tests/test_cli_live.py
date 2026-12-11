@@ -41,7 +41,6 @@ OPTIONS = live.Options(
     no_redirect=False,
     max_redirects=10,
     patterns=("example.com", "*.example.com"),
-    raw=False,
 )
 
 
@@ -175,22 +174,26 @@ def test_fetch_turns_a_transport_error_into_a_classified_failure():
     assert facts.target == "https://nope.test/"
 
 
-def test_raw_blobs_are_absent_unless_asked_for():
+def test_raw_blobs_are_always_captured_and_the_writer_withholds_them():
+    # --raw names an output concern ("include the base64 raw blobs"), so it
+    # cannot also decide what the run records. The SARIF header projection is
+    # derived from a head that a file written without --raw never contains.
     opener = FakeOpener(FakeResponse("https://example.com/"))
     _facts, item = live.fetch("https://example.com/", OPTIONS, opener=opener)[0]
-    assert item.response.raw is None
-    assert item.request.raw is None
-    # raw and fidelity travel together: no capture, so no fidelity claim either.
-    assert item.response.fidelity is None
-    assert item.request.fidelity is None
+    assert item.response.raw.startswith("HTTP/1.1 200 OK")
+    assert item.request.raw.startswith("GET / HTTP/1.1")
+    # Reconstructed, never "capture": urllib does not expose wire bytes, so
+    # raw_head()/raw_request() rebuild an approximation. That was already true
+    # under --raw and is unchanged by capturing unconditionally.
+    assert item.response.fidelity == "reconstructed"
+    assert item.request.fidelity == "reconstructed"
 
 
 def test_raw_blobs_round_trip_through_the_library_parser():
     from http_security_test import parse_raw_headers
 
-    options = OPTIONS._replace(raw=True)
     opener = FakeOpener(FakeResponse("https://example.com/", pairs=[("Server", "nginx")]))
-    _facts, item = live.fetch("https://example.com/", options, opener=opener)[0]
+    _facts, item = live.fetch("https://example.com/", OPTIONS, opener=opener)[0]
     assert parse_raw_headers(item.response.raw)["server"] == ["nginx"]
     # Both messages go through from_parts() now, which keeps `raw` as
     # whatever text live.py handed it rather than converting to bytes the way
@@ -199,16 +202,20 @@ def test_raw_blobs_round_trip_through_the_library_parser():
     assert item.request.raw.startswith("GET / HTTP/1.1")
     # live.py never captures wire bytes -- urllib does not expose them, and
     # raw_head()/raw_request() only rebuild an approximation (missing
-    # Accept-Encoding, Connection: close, etc.). --raw decides only whether
-    # that reconstruction is kept at all, never whether it is a capture, so
+    # Accept-Encoding, Connection: close, etc.). The reconstruction is always
+    # built (--raw only decides whether a writer emits it), never a capture, so
     # both messages are labelled "reconstructed" -- never "capture" for bytes
     # that were reassembled rather than actually crossing the wire.
     assert item.response.fidelity == "reconstructed"
     assert item.request.fidelity == "reconstructed"
 
 
-def test_raw_does_not_change_what_the_analyser_reads():
+def test_the_analyser_reads_the_live_headers_not_the_reassembled_head():
     # A flag that controls evidence must not also control the analysis.
+    # --raw no longer reaches live.py at all (capture is unconditional and
+    # the writers filter), so what remains to pin is the half that can still
+    # regress: headers must come from response.headers.items(), never from a
+    # re-parse of the reassembled `raw` text.
     # Before the fix, --raw made the response headers reach the analyser by
     # re-parsing raw_head()'s reassembled text through Response.from_bytes(),
     # which has its own obs-fold handling and need not agree with
@@ -230,15 +237,13 @@ def test_raw_does_not_change_what_the_analyser_reads():
         "https://example.com/",
         pairs=[("Server", "nginx\r\n\tbuilt-from-source")],
     )
-    _facts, plain = live.fetch("https://example.com/", OPTIONS, opener=FakeOpener(response))[0]
-    _facts, captured = live.fetch("https://example.com/", OPTIONS._replace(raw=True), opener=FakeOpener(response))[0]
-    assert plain.response.headers == captured.response.headers
-    # And pinned against reassembly specifically: the live value survives with
+    _facts, captured = live.fetch("https://example.com/", OPTIONS, opener=FakeOpener(response))[0]
+    # Pinned against reassembly specifically: the live value survives with
     # its CRLF and tab intact, not rejoined into one line.
     assert captured.response.headers == (("Server", "nginx\r\n\tbuilt-from-source"),)
 
 
-def test_raw_does_not_change_what_the_request_object_says_was_sent():
+def test_the_request_object_is_built_from_options_not_the_reassembled_text():
     # The same defect, on the request side. Before the fix, --raw decided
     # whether the analysed Request carried a method and headers at all:
     # Request.from_parts(url=url) when --raw was off left method=None and
@@ -246,27 +251,23 @@ def test_raw_does_not_change_what_the_request_object_says_was_sent():
     # fidelity="reconstructed") when --raw was on parsed both back out of the
     # reassembled text. Nothing analyses request headers yet, so this was
     # latent -- but it is exactly the asymmetry already fixed on the response
-    # side. method and headers now come from options and url always; --raw
-    # only decides whether the reassembled bytes are attached as `raw`.
+    # side. method and headers now come from options and url always, and
+    # --raw no longer reaches live.py at all.
     #
     # The fixture has to carry something a broken implementation would
-    # visibly get wrong: empty options.headers would let both branches agree
-    # on headers=() by coincidence, so this adds one via -H. method is
-    # checked too, since the pre-fix defect left it None outright on the
-    # --raw-off branch rather than merely differently formatted.
+    # visibly get wrong: empty options.headers would match headers=() by
+    # coincidence, so this adds one via -H. method is checked too, since the
+    # pre-fix defect left it None outright rather than merely differently
+    # formatted.
     options = OPTIONS._replace(headers=["X-Test: yes"])
     response = FakeResponse("https://example.com/")
-    _facts, plain = live.fetch("https://example.com/", options, opener=FakeOpener(response))[0]
-    _facts, captured = live.fetch("https://example.com/", options._replace(raw=True), opener=FakeOpener(response))[0]
-    assert plain.request.method == captured.request.method == "GET"
-    assert plain.request.headers == captured.request.headers
-    assert dict(plain.request.headers)["X-Test"] == "yes"
-    # The only thing --raw actually adds: the reassembled bytes and their
-    # fidelity label -- never a capture claim, per raw_request()'s docstring.
-    assert plain.request.raw is None
-    assert plain.request.fidelity is None
-    assert captured.request.raw is not None
+    _facts, captured = live.fetch("https://example.com/", options, opener=FakeOpener(response))[0]
+    assert captured.request.method == "GET"
+    assert dict(captured.request.headers)["X-Test"] == "yes"
+    # Capture is unconditional (--raw only decides whether a WRITER emits the
+    # bytes), and never a capture claim, per raw_request()'s docstring.
     assert captured.request.fidelity == "reconstructed"
+    assert captured.request.raw.startswith("GET / HTTP/1.1")
 
 
 def test_the_chain_follows_an_in_scope_redirect():

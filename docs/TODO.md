@@ -11,11 +11,12 @@ In no particular order:
 - maybe expand cookies analysis (detect privacy cookies? detect value entropy? attempt decoding of known cookies?)
 - jwt analysis (passive for sure cause it's basically free, probably not active since there are other tools for this anyway)
 - csrf token detection (maybe?)
-- add sarif output support
 - add http request analysis
 - active tests (probes with various methods, uris, cors, etc. full suite to be defined later)
 - improve the "explain" command to produce more text, kinda like a report, also add an option to take an output file and parse it instead of manually typing each code
 - add a way to automatically download the curated data we don't want to keep inside the module due to maintenance burden (maybe a github action running periodically can update a json file or something)
+- burp suite pro plugin
+- add a switch to auto-redact sensitive information
 
 ## References
 
