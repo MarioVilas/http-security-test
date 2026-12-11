@@ -50,9 +50,12 @@ jobs:
 
   # Tests run against the installed wheel, from outside the source tree, so a
   # file missing from the wheel fails here instead of on a user's machine.
+  # Pinned to 24.04 rather than ubuntu-latest: Python 3.9 went end-of-life
+  # before Ubuntu 26.04 shipped and actions/python-versions has no build of it
+  # there. Move this on when requires-python drops 3.9.
   test:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
