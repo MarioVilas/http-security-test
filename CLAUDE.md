@@ -830,6 +830,18 @@ broken by an agent that had read the section and filed it under taste.
   *was `ACAC: true` set*. When request analysis lands, take the bit as an
   argument; do not try to infer it from `host`, because partner APIs and CDNs
   legitimately allowlist unrelated origins.
+- **No status-code gate, not even behind a flag.** Decided 2026-12-15.
+  Observatory refuses anything but 2xx, 3xx, 401 and 403, and that is its use
+  case rather than a correctness rule: it grades a *site* from one probe of the
+  home page, so a 404 means it missed the site. This package analyses an
+  exchange and has no grade. An error page is a rendered document in the
+  site's origin, and an app whose error responses drop the headers its
+  successes carry has a real gap. Where a status genuinely changes what a
+  header means, the rule already exists (`REPRESENTATION_HEADERS`). Whether a
+  given response was worth analysing is the caller's decision; the CLI's share
+  of it is the terminal hint listed under **Parked**. Evidence is thinner than
+  the ruling sounds: Chromium's HSTS path has no status condition, and the
+  rest is from memory, not read in an engine.
 - **Not analyzed: `Vary: Origin`.** Decided 2026-08-21, against MDN's advice
   and against humble, which flags it — so this is a deliberate divergence from
   peers rather than an omission. The cache-poisoning story does not survive
@@ -1018,6 +1030,99 @@ broken by an agent that had read the section and filed it under taste.
 
 ## Parked, with intent to do
 
+- **The Mozilla Observatory comparison, 2026-12-15: eight changes agreed and
+  not yet built, three ideas parked.** `security/mdn-http-observatory` was read
+  end to end and its cases run through this analyser; the reference section
+  has the entry. Browser citations below were read from each engine's `main`
+  branch **online** on that date (no checkout was on disk), so every line
+  number is a date stamp — re-find the function, not the line.
+
+  Agreed, in the order they should land:
+  - **`-H` headers follow a redirect into plaintext (CLI).** urllib's
+    `HTTPRedirectHandler.redirect_request` copies every request header except
+    `Content-Length`/`Content-Type`, and `scope` matches hostname only, so
+    `-H 'Authorization: …'` rides an in-scope https→http redirect in cleartext.
+    Read from urllib's source, not reproduced live. Observatory's guard is
+    `--send-headers-over-http`, off by default. Simple fix or lower priority.
+  - **No cookie jar across a redirect chain (CLI).** Nothing in `cli/` holds
+    one, so a cookie set on one hop is not sent on the next, and an app that
+    sets-then-redirects loops or lands the scan on an error page — the wrong
+    response gets analysed. Fetch correctness, one jar per target chain so
+    targets stay independent. *Analysing* the intermediate hops' cookies is
+    `--all-hops` and stays parked.
+  - **`script-src https://*` is a false negative.** `csp-wildcard` matches a
+    bare `*` only. A scheme-qualified wildcard host is every host on that
+    scheme in both engines: Firefox `nsCSPHostSrc::permits`
+    (`dom/security/nsCSPUtils.cpp`, the `mHost.EqualsASCII("*")` branch returns
+    early only when there is *no* scheme), grammar at `nsCSPParser.cpp`
+    (`host-part = "*" / [ "*." ] …`); Chromium `SourceAllowHost()` in
+    `csp_source.cc` returns true for `is_host_wildcard` with an empty host, and
+    `content_security_policy_unittest.cc` parses `"https://*"` to exactly that.
+    `base-uri *` is silent here too; that one follows from source-list
+    matching and was not separately read in an engine.
+  - **`rp-missing` drops to `note`, and `no-referrer-when-downgrade` earns a
+    code.** All three engines default to `strict-origin-when-cross-origin`:
+    Chromium `ReferrerUtils::GetDefaultNetReferrerPolicy()` returns
+    `REDUCE_GRANULARITY_ON_TRANSITION_CROSS_ORIGIN`
+    (`third_party/blink/common/loader/referrer_utils.cc`); Firefox
+    `network.http.referer.defaultPolicy` is `2` (`StaticPrefList.yaml`); WebKit
+    `ReferrerPolicy::Default = StrictOriginWhenCrossOrigin`
+    (`Source/WebCore/platform/ReferrerPolicy.h`); BCD
+    `default_strict-origin-when-cross-origin` is Chrome 85 / Firefox 87 /
+    Safari 15. So absence is the default, not a gap — and the corollary is that
+    a value *weaker* than the default is the real finding. `origin` and
+    `origin-when-cross-origin` are deliberately left alone. **Wording trap:**
+    Firefox ships `network.http.referer.disallowCrossSiteRelaxingDefault = true`
+    and its comment says it ignores `unsafe-url`, `no-referrer-when-downgrade`
+    and `origin-when-cross-origin` for cross-site requests (top-level
+    navigations excepted outside private browsing). The new sentence, and
+    `rp-unsafe-url`'s existing one, should not claim the leak happens in every
+    engine. `ReferrerInfo.cpp` was not read; the pref comment is the source.
+  - **XFO defects go quiet beside an *enforcing* `frame-ancestors`.** This is
+    the mirror of principle 5's example, and the test is presence, not
+    effectiveness: Chromium `AncestorThrottle::EvaluateXFrameOptions`
+    (`content/browser/renderer_host/ancestor_throttle.cc`) proceeds whenever
+    `HeadersContainFrameAncestorsCSP()` — any `kEnforce` policy carrying the
+    directive, `*` included; Firefox `FramingChecker.cpp` says "Ignore
+    x-frame-options if CSP with frame-ancestors exists" and asks
+    `GetEnforcesFrameAncestors`. So `xfo-allow-from` and `xfo-invalid` are moot
+    there, while `xfo-missing` keeps needing an *effective* one. Sending both
+    for old browsers is a sensible configuration and must not be penalised.
+  - **HSTS de-escalates `cookie-no-secure` by coverage, never by mere
+    presence.** A host-only cookie beside HSTS on the same response drops to
+    the floor: any browser holding the cookie got the policy with it, so the
+    first-visit gap preload closes does not apply. A `Domain=` cookie is sent
+    to sibling hosts this response's HSTS does not cover; only a preloaded
+    parent with `includeSubDomains` covers it, so that is where preload
+    decides. No HSTS is today's behaviour. The finding is never dropped and
+    `data` says what mitigated it. Cross-header, so `response.py`. Observatory
+    softens on any passing HSTS, which is the version not to copy.
+  - **An http→https redirection check.** Run-level, over hops already
+    recorded, needing one extra `http://` fetch: no redirect; final hop not
+    https; first hop http→http; first hop to https on a *different* host, so
+    the original host never sets HSTS; all excused when every hop is
+    preloaded. Sibling of `--all-hops`.
+  - **A terminal hint when the final status is 4xx/5xx (CLI).** Not a gate —
+    see the status ruling under **Deliberately decided** — just a line saying
+    the page scanned may not be the one meant.
+
+  Parked:
+  - **HSTS on a connection with certificate errors.** Chromium's
+    `ProcessStrictTransportSecurityHeader` (`net/url_request/`
+    `url_request_http_job.cc`) returns before reading the header when
+    `IsCertStatusError`, and also when the host is an IP address or, behind
+    `kIgnoreHSTSForLocalhost`, localhost. The analyser makes no assumption
+    about a certificate it never saw, which is the right default; this would
+    be an optional, caller-supplied fact on `Connection`, the shape the preload
+    extra already has. The IP-host case needs no certificate and is checkable
+    today from `connection.host`.
+  - **Fetching `/robots.txt` for extra cookies**, as Observatory does.
+    Nice-to-have; evaluate later.
+  - **`<meta http-equiv>`**, gated on having a body at all, which a passive
+    source often does not. Observatory's rules, for when it lands: a meta
+    policy loses `frame-ancestors`, `report-uri` and `sandbox`; Report-Only is
+    header-only; a meta-only CSP is why `csp-missing` can be wrong today.
+
 - **Reporting groups named by a *report-only* policy** — `csp-ro-`, `coop-ro-`,
   `coep-ro-` and `ip-ro-` equivalents of the `-report-to-undefined` codes.
   Deliberately not shipped, and the reason is not principle 6: an author
@@ -1068,7 +1173,14 @@ broken by an agent that had read the section and filed it under taste.
   a separate verb would invite a second shape and then every consumer needs two
   parsers forever. An explicit list rather than a bare boolean, because a tool
   that fires unusual traffic at someone's server should make you name what you
-  are firing.
+  are firing. `security/mdn-http-observatory` is a third implementation
+  (read 2026-12-15) and decides on the same bit: `retriever.js` sends an
+  `OPTIONS` preflight with `Access-Control-Request-Method: GET` and one fixed
+  forged `Origin`, and `analyzer/tests/cors.js` fails only on *ACAO equals the
+  origin sent* × *`ACAC: true`* — its heaviest penalty. Reflection without
+  credentials passes there as "restricted access". It differs from the two
+  Burp extensions in probing with a preflight rather than re-issuing the
+  request, and in trying one origin rather than a pattern list.
 - **Inverted "interesting headers"** — report anything not on a *boring* list,
   rather than only known-interesting names. The human wants to compile their own
   list, behind its own switch; the CLI reserves `--unknown-headers` for it.
@@ -1421,6 +1533,32 @@ function, `in_hsts_preload(host)`; the list is a packed `hstspreload.bin`
 rebuilt monthly from Chromium's `transport_security_state_static.json` — which
 is now on disk too, at `web_browsers/chromium/net/http/`, so the packed list and
 its source can be compared.
+
+**`security/mdn-http-observatory`** — the Mozilla/MDN HTTP Observatory, Node,
+surveyed 2026-12-15 at `a74d03b`. Twelve tests under `src/analyzer/tests/`,
+about 2 000 lines, and `src/grader/charts.js` holding every score modifier and
+recommendation in one table. Narrower than this package — nothing on
+Permissions-Policy, reporting, Integrity-Policy, Clear-Site-Data, the legacy
+headers, CORS syntax or cookie prefixes — and **more forgiving almost
+everywhere**: a missing `Referrer-Policy`, COOP or CORP passes, and presence
+earns a bonus. What came out of the comparison is the first entry under
+**Parked**. Do not take from it:
+
+- **Session detection is `sess`, `login` or `csrf` as a substring anywhere in
+  the name** (`cookies.js`) — the unanchored pattern `cookies.py` forbids by
+  measurement.
+- `X-Frame-Options: ALLOW-FROM` passes; `'unsafe-eval'` in `style-src` is
+  flagged, where it means nothing; a duplicate directive makes the whole policy
+  "invalid" though browsers just keep the first; CORP is read from
+  `<meta http-equiv>`.
+- Several CSPs are merged by intersecting source *strings* in `cspParser.js`.
+  It does split a folded header on commas, so it is the fifth implementation
+  agreeing on that; the combination after the split is not a model.
+- Grades and scores, and the status gate (see **Deliberately decided**).
+
+Its `HSTS` threshold is this package's — `SIX_MONTHS = 15_552_000`, with the
+comment "a lot of sites use 15552000, so a white lie is in order" — reached
+independently.
 
 **`security/humble`** — rfc-st/humble, the closest peer to this package on disk
 and the one to diff verdicts against. `humble.py` is 5 648 lines, but the part
