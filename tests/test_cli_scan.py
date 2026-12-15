@@ -31,9 +31,13 @@ def parse(argv):
     return options.build_parser().parse_args(argv)
 
 
-# Fixtures verified 2026-08-21 against the analyser at 357 tests passing.
-# HARDENED yields notes only; WARNS adds exactly one warning (rp-missing) and
-# still no error; adding `Access-Control-Allow-Origin: null` adds one error
+# Fixtures verified 2026-08-21 against the analyser at 357 tests passing, and
+# re-verified 2026-12-15 when rp-missing dropped to a note: HARDENED yields
+# notes only; WARNS swaps its Referrer-Policy for no-referrer-when-downgrade,
+# which adds exactly one warning (rp-no-referrer-when-downgrade) and still no
+# error -- test_the_warning_fixture_carries_exactly_one_warning pins that, so
+# a re-rating cannot silently leave it warning-free again; NO_RP drops the
+# header, for tests about a header the inventories list as missing; adding `Access-Control-Allow-Origin: null` adds one error
 # (acao-null). Do NOT use a bare `Server: nginx` response as a warning-only
 # fixture -- over https it raises hsts-missing, which is an error.
 HARDENED = [
@@ -47,7 +51,10 @@ HARDENED = [
     ("Cross-Origin-Opener-Policy", "same-origin"),
     ("Cross-Origin-Resource-Policy", "same-origin"),
 ]
-WARNS = [pair for pair in HARDENED if pair[0] != "Referrer-Policy"]
+WARNS = [
+    ("Referrer-Policy", "no-referrer-when-downgrade") if pair[0] == "Referrer-Policy" else pair for pair in HARDENED
+]
+NO_RP = [pair for pair in HARDENED if pair[0] != "Referrer-Policy"]
 ERRORS = WARNS + [("Access-Control-Allow-Origin", "null")]
 
 
@@ -261,7 +268,7 @@ def test_min_level_filters_the_terminal_but_not_the_file(tmp_path, capsys):
                 "https://a.test/",
             ]
         ),
-        source=source_of(ok("https://a.test/", pairs=WARNS)),
+        source=source_of(ok("https://a.test/", pairs=NO_RP)),
     )
     terminal = capsys.readouterr().out
     document = json.loads(path.read_text(encoding="utf-8"))
@@ -281,7 +288,7 @@ def test_min_level_never_filters_an_inventory(capsys):
     # `missing` table.
     commands.do_scan(
         parse(["scan", "--min-level", "error", "https://a.test/"]),
-        source=source_of(ok("https://a.test/", pairs=WARNS)),
+        source=source_of(ok("https://a.test/", pairs=NO_RP)),
     )
     terminal = capsys.readouterr().out
     assert "missing:" in terminal
@@ -495,3 +502,11 @@ def test_a_rate_limited_status_prints_only_the_retry_note(status, capsys):
     err = capsys.readouterr().err
     assert "come back later" in err
     assert ERROR_HINT not in err
+
+
+def test_the_warning_fixture_carries_exactly_one_warning():
+    from http_security_test import report
+
+    findings = report(ok("https://a.test/", pairs=WARNS)[1])["response"]["findings"]
+    assert [f["code"] for f in findings if f["level"] == "warning"] == ["rp-no-referrer-when-downgrade"]
+    assert not [f for f in findings if f["level"] == "error"]

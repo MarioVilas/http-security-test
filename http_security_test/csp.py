@@ -23,7 +23,7 @@ and judged on its own terms, and the only thing it needs from elsewhere is
 somewhere to put a finding.
 """
 
-from .findings import Finding
+from .findings import SEVERITIES, Finding
 
 # Fetch directives fall back to default-src when they are absent.
 # https://www.w3.org/TR/CSP3/#directives-fetch
@@ -124,13 +124,80 @@ def _has_keyword(sources, keyword):
 NONCE_HASH_PREFIXES = ("nonce-", "sha256-", "sha384-", "sha512-")
 
 
+# The CSP3 grammar for what follows the prefix: `base64-value = 1*( ALPHA /
+# DIGIT / "+" / "/" / "-" / "_" )*2( "=" )`. Both alphabets at once, because a
+# nonce may be either.
+_BASE64_VALUE_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_")
+
+
+# Faults no parser gets past -- csp-invalid-nonce-hash escalates to error on
+# these. The rest are readable but not the grammar, and some engine drops them.
+NONCE_HASH_UNREADABLE = frozenset(["empty", "character", "unterminated"])
+
+
+def _is_nonce_hash(source):
+    """Whether a source is written as a quoted nonce or hash, well-formed or not.
+
+    The opening quote is required: unquoted, `nonce-abc` is a host source, and
+    csp-invalid-keyword already says so.
+    """
+    return source[:1] == "'" and source[1:].lower().startswith(NONCE_HASH_PREFIXES)
+
+
+def _nonce_hash_fault(source):
+    """Why a browser would drop this nonce or hash, or None if none would.
+
+    None too for a source that is not a quoted nonce or hash at all. All three
+    engines decide 'unsafe-inline' from the source list they PARSED, after
+    dropping what failed -- Chromium AllowAllInline() (csp_source_list.cc),
+    Firefox allowsAllInlineBehavior() (nsCSPUtils.cpp), WebKit allowInline()
+    (ContentSecurityPolicySourceList.h) -- and one engine dropping it is
+    enough to leave 'unsafe-inline' live for that engine's users. The rule is
+    the CSP3 grammar, plus real base64 for a hash, so no table of engines
+    lives here:
+
+    - "unterminated": no closing quote.
+    - "empty": nothing after the prefix, or only padding.
+    - "character": outside both base64 alphabets and "=".
+    - "padding": "=" before the end, or more than two of them.
+    - "length" (hash only): a length no base64 encoder emits, 1 mod 4 once the
+      padding is gone. Chromium and WebKit drop it.
+    - "alphabet" (hash only): `+/` mixed with `-_`, which only WebKit drops.
+
+    A wrong-length but decodable digest is NOT a fault: no engine checks a
+    hash's length against its algorithm.
+    """
+    if not _is_nonce_hash(source):
+        return None
+    body = source[1:]
+    if not body.endswith("'"):
+        return "unterminated"
+    body = body[:-1]
+    prefix = body[: body.index("-") + 1].lower()
+    value = body[len(prefix) :]
+    stripped = value.rstrip("=")
+    if not stripped:
+        return "empty"
+    if set(value) - _BASE64_VALUE_CHARS - {"="}:
+        return "character"
+    if "=" in stripped or len(value) - len(stripped) > 2:
+        return "padding"
+    if prefix != "nonce-":
+        if len(stripped) % 4 == 1:
+            return "length"
+        if set(stripped) & set("+/") and set(stripped) & set("-_"):
+            return "alphabet"
+    return None
+
+
 def _ignores_unsafe_inline(sources, script=False):
     """Whether something in this source list makes 'unsafe-inline' inert.
 
     A nonce-source or a hash-source does, in that same list, which is why
     serving both is the documented way to keep older browsers working while
     modern ones enforce the nonce. Only a quoted expression counts: unquoted,
-    `nonce-abc` is a host source and silences nothing.
+    `nonce-abc` is a host source and silences nothing. And only one a browser
+    keeps: see `_nonce_hash_fault()` -- a dropped source excuses nothing.
 
     'strict-dynamic' does too, but only for script: it is defined to make the
     allowlist and 'unsafe-inline' be ignored, and it has no meaning in a style
@@ -143,7 +210,9 @@ def _ignores_unsafe_inline(sources, script=False):
             continue
         keyword = source[1:].lower()
         if keyword.startswith(NONCE_HASH_PREFIXES):
-            return True
+            if _nonce_hash_fault(source) is None:
+                return True
+            continue
         if script and keyword.startswith("strict-dynamic"):
             return True
     return False
@@ -273,6 +342,96 @@ def _csp_host(source):
     return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
 
 
+# Where a wildcard host is a defect: every fetch directive, and base-uri, where
+# `*` admits every base URL an injected <base> can reach (Chromium
+# CSPSourceListAllows, Firefox nsCSPHostSrc::permits).
+CSP_WILDCARD_DIRECTIVES = FETCH_DIRECTIVES | frozenset(["base-uri"])
+
+
+# The schemes a wildcard host may carry and still mean "every host on the web".
+# Not any scheme: `chrome-extension://*` is a correct configuration (vercel.com,
+# nextjs.org). `data://*` is not a host wildcard either -- a data: URL has no
+# host, so it admits no origin anyone frames from -- but it IS a scheme
+# wildcard for the XSS directives, see `_scheme_wildcard()`.
+CSP_WILDCARD_SCHEMES = frozenset(["http", "https"])
+
+
+def _wildcard_host(source):
+    """What a source whose host-part is exactly `*` admits, or None.
+
+    "*" for every host whatever the scheme -- `*`, `*:443`, `*:*` -- and the
+    scheme for every host on that scheme -- `https://*`, `http://*:*`. Both
+    engines read a `*` host as a wildcard with or without a scheme (Chromium
+    is_host_wildcard in csp_source.cc, Firefox nsCSPHostSrc::permits), and the
+    port may be `*` too. None for anything else: a keyword, a host with a
+    label, a scheme outside CSP_WILDCARD_SCHEMES, and any path but `/`, because
+    a path is a real restriction (`https://*/static/` is not every URL) while
+    `/` prefix-matches every path and restricts nothing. An empty port (`*:`)
+    is None too: both engines drop that source (Chromium ParsePort, Firefox
+    nsCSPParser::port), so it allows nothing.
+    """
+    parts = _star_host_scheme(source)
+    if parts is None:
+        return None
+    scheme, _ = parts
+    if scheme == "":
+        return "*"
+    return scheme if scheme in CSP_WILDCARD_SCHEMES else None
+
+
+def _star_host_scheme(source):
+    """`(scheme, port)` of a source whose host-part is exactly `*`, or None.
+
+    `scheme` is "" when the source has none; `port` is "" when absent, "*",
+    or the digits written. The parse behind `_wildcard_host()` and
+    `_scheme_wildcard()`, which read the result differently: one asks what
+    hosts it admits, the other what scheme.
+    """
+    if source[:1] == "'":
+        return None
+    lowered = source.lower()
+    scheme, separator, rest = lowered.partition("://")
+    if not separator:
+        scheme, rest = "", lowered
+    if rest.endswith("/") and rest.count("/") == 1:
+        rest = rest[:-1]  # a path of `/` alone
+    # Any other path needs no check of its own: it leaves the host-part
+    # `*/static/` or the port `443/x`, and neither passes the test below.
+    host, colon, port = rest.partition(":")
+    if host != "*" or not (not colon or port == "*" or (port.isascii() and port.isdigit())):
+        return None
+    return scheme, port
+
+
+def _scheme_wildcard(source):
+    """The scheme `<scheme>://*` admits every URL of, with its colon, or None.
+
+    `https://*` is `https:` in other words, and so is `data://*` for `data:`
+    -- in Chromium. A data: URL has no host, and both the network service
+    (csp_source.cc SourceAllowHost) and Blink (csp_source.cc HostMatches)
+    pass an empty host for a non-standard URL, which a `*` host-part with no
+    host of its own matches unconditionally; so `script-src data://*` runs
+    any data: script there. Firefox refuses a `*` host for data, blob and
+    filesystem URLs and matches nothing. One engine open is enough
+    (principle 8), and "matches nothing in Firefox" was the one-engine
+    suppression this replaced. Only the XSS schemes count: `chrome-extension`
+    URLs are not attacker-supplied.
+    """
+    parts = _star_host_scheme(source)
+    if parts is None or not parts[0]:
+        return None
+    scheme, port = parts
+    if scheme + ":" not in CSP_XSS_SCHEMES:
+        return None
+    if scheme not in CSP_WILDCARD_SCHEMES and port not in ("", "*"):
+        # A numeric port on a scheme with no default port matches nothing:
+        # Chromium's SourceAllowPort compares it against DefaultPortForScheme,
+        # which is unspecified for data:, and a data: URL carries no port of
+        # its own. `*` as the port matches any port, none included.
+        return None
+    return scheme + ":"
+
+
 def _looks_like_ip(host):
     if host.startswith("[") or host.count(":") > 1:
         return True
@@ -338,6 +497,21 @@ def _analyze_syntax(directives):
     if invalid:
         findings.append(Finding("Content-Security-Policy", "csp-invalid-keyword", {"sources": invalid}))
 
+    # Absent rather than weak: a browser drops these, so they are reported for
+    # what they are, and never as a guessable nonce as well.
+    faults = {source: _nonce_hash_fault(source) for sources in directives.values() for source in sources}
+    dropped = sorted((source, fault) for source, fault in faults.items() if fault)
+    if dropped:
+        unreadable = any(fault in NONCE_HASH_UNREADABLE for _, fault in dropped)
+        findings.append(
+            Finding(
+                "Content-Security-Policy",
+                "csp-invalid-nonce-hash",
+                {"sources": [{"source": source, "fault": fault} for source, fault in dropped]},
+                "error" if unreadable else "warning",
+            )
+        )
+
     weak = sorted({source for sources in directives.values() for source in sources if _is_weak_nonce(source)})
     if weak:
         findings.append(
@@ -362,6 +536,8 @@ def _is_invalid_keyword(source):
 
 
 def _is_weak_nonce(source):
+    if _nonce_hash_fault(source) is not None:
+        return False  # dropped, not weak: csp-invalid-nonce-hash has it
     lowered = source.lower()
     if not (lowered.startswith("'nonce-") and lowered.endswith("'")):
         return False
@@ -420,7 +596,9 @@ def _analyze_csp(value):
         findings.append(Finding("Content-Security-Policy", "csp-no-default-src"))
 
     wildcarded = sorted(
-        name for name, sources in directives.items() if name in FETCH_DIRECTIVES and any(s == "*" for s in sources)
+        name
+        for name, sources in directives.items()
+        if name in CSP_WILDCARD_DIRECTIVES and any(_wildcard_host(s) == "*" for s in sources)
     )
     if wildcarded:
         findings.append(Finding("Content-Security-Policy", "csp-wildcard", {"directives": wildcarded}))
@@ -428,8 +606,12 @@ def _analyze_csp(value):
     frame_ancestors = directives.get("frame-ancestors")
     if frame_ancestors is None:
         findings.append(Finding("Content-Security-Policy", "csp-no-frame-ancestors"))
-    elif "*" in frame_ancestors:
-        findings.append(Finding("Content-Security-Policy", "csp-frame-ancestors-wildcard"))
+    else:
+        # `https://*` admits every https origin, which is every origin that
+        # matters for framing; an empty directive admits none.
+        wild = [source for source in frame_ancestors if _wildcard_host(source)]
+        if wild:
+            findings.append(Finding("Content-Security-Policy", "csp-frame-ancestors-wildcard", {"sources": wild}))
 
     if "object-src" not in directives and "default-src" not in directives:
         findings.append(Finding("Content-Security-Policy", "csp-no-object-src"))
@@ -438,7 +620,9 @@ def _analyze_csp(value):
         findings.append(Finding("Content-Security-Policy", "csp-no-base-uri"))
 
     # A bare scheme where script comes from is barely narrower than no policy:
-    # every host reachable over it qualifies.
+    # every host reachable over it qualifies, and `https://*` says the same in
+    # other words -- one claim, so a policy writing it one way and a sibling
+    # writing it the other agree rather than miss each other in the combiner.
     schemed = set()
     for name in CSP_XSS_DIRECTIVES:
         for candidate in CSP_FALLBACKS[name]:
@@ -446,16 +630,30 @@ def _analyze_csp(value):
                 continue
             sources = directives[candidate]
             # 'strict-dynamic' makes the allowlist inert, and pairing it with a
-            # scheme is the documented fallback for browsers that lack it.
-            if not (name.startswith("script-") and _ignores_unsafe_inline(sources, True)):
-                schemed.update((candidate, source.lower()) for source in sources if source.lower() in CSP_XSS_SCHEMES)
+            # scheme is the documented fallback for browsers that lack it. A
+            # nonce or a hash does not: it switches off 'unsafe-inline', never
+            # the allowlist (Chromium CheckSource(), Firefox
+            # nsCSPDirective::permits), so `'nonce-x' https:` runs any https
+            # script -- and a data: one, per WPT source-file-data-scheme.html.
+            if not (name.startswith("script-") and _has_keyword(sources, "'strict-dynamic'")):
+                for source in sources:
+                    lowered = source.lower()
+                    if lowered in CSP_XSS_SCHEMES:
+                        schemed.add((candidate, lowered, source))
+                    elif _scheme_wildcard(source):
+                        schemed.add((candidate, _scheme_wildcard(source), source))
             break
     if schemed:
         findings.append(
             Finding(
                 "Content-Security-Policy",
                 "csp-plain-scheme",
-                {"schemes": [{"directive": name, "scheme": scheme} for name, scheme in sorted(schemed)]},
+                {
+                    "schemes": [
+                        {"directive": name, "scheme": scheme, "source": source}
+                        for name, scheme, source in sorted(schemed)
+                    ]
+                },
             )
         )
 
@@ -489,6 +687,7 @@ CSP_SYNTAX_CODES = frozenset(
     [
         "csp-deprecated-directive",
         "csp-http-source",
+        "csp-invalid-nonce-hash",
         "csp-invalid-keyword",
         "csp-ip-source",
         "csp-missing-semicolon",
@@ -558,6 +757,39 @@ def _with_directives(finding, directives):
     return finding._replace(data=data)
 
 
+def _merged(findings):
+    """One finding for a code several policies raised: every value, worst level.
+
+    Keeping the first policy's finding drops what its siblings said -- the
+    second policy's offending source, the second directive whose claim
+    survived -- which is exactly what a reader has to fix before the claim
+    goes away. So a list in the data is the union of every policy's, sorted
+    as one policy sorts its own; anything else is the same in each.
+
+    The level is the worst any policy earned: an escalated finding's level
+    follows its data, so header order must not decide it.
+    """
+    # Absent stays absent: a code that carries no data (csp-unsafe-eval) must
+    # not come out of the merge with {}, or identity() changes for nothing.
+    if all(finding.data is None for finding in findings):
+        data = None
+    else:
+        data = {}
+        for finding in findings:
+            for key, value in (finding.data or {}).items():
+                if isinstance(value, list):
+                    kept = data.setdefault(key, [])
+                    kept.extend(item for item in value if item not in kept)
+                else:
+                    data.setdefault(key, value)
+        for key, value in data.items():
+            if isinstance(value, list):
+                value.sort(key=lambda item: tuple(item.values()) if isinstance(item, dict) else (item,))
+    levels = [finding.level for finding in findings if finding.level is not None]
+    level = min(levels, key=SEVERITIES.index) if levels else None
+    return findings[0]._replace(data=data, level=level)
+
+
 def _analyze_csp_all(policies):
     """Findings for every Content-Security-Policy the response carries.
 
@@ -604,11 +836,10 @@ def _analyze_csp_all(policies):
             for claims, directives in zip(claimed, parsed)
         )
 
-    order, template, surviving = [], {}, {}
+    order, surviving = [], {}
     for findings in per_policy:
         for finding in findings:
-            if finding.code not in template:
-                template[finding.code] = finding
+            if finding.code not in order:
                 order.append(finding.code)
             if finding.code in CSP_SYNTAX_CODES:
                 continue
@@ -619,8 +850,9 @@ def _analyze_csp_all(policies):
 
     findings = []
     for code in order:
+        merged = _merged([f for fs in per_policy for f in fs if f.code == code])
         if code in CSP_SYNTAX_CODES:
-            findings.append(template[code])
+            findings.append(merged)
         elif surviving[code]:
-            findings.append(_with_directives(template[code], surviving[code]))
+            findings.append(_with_directives(merged, surviving[code]))
     return findings

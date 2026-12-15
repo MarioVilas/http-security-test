@@ -28,12 +28,12 @@ import ipaddress
 import json
 import re
 
-from . import cookies
-from .csp import _analyze_csp, _analyze_csp_all, parse_csp, split_policies
+from . import cookies, hsts
+from .csp import _analyze_csp, _analyze_csp_all, _wildcard_host, parse_csp, split_policies
 from .exchange import host as _host
 from .exchange import scheme as _scheme
 from .findings import Finding, identity
-from .hsts import _analyze_hsts, _analyze_preload
+from .hsts import _analyze_hsts, _analyze_preload, _parse_directives
 from .isolation import (
     COOP_VALUES,
     _analyze_acac,
@@ -71,7 +71,7 @@ from .message import (
     _sole_value,
 )
 from .message import mapping as _mapping
-from .policies import _analyze_fp, _analyze_policy_overlap, _analyze_pp
+from .policies import _analyze_fp, _analyze_policy_overlap, _analyze_pp, permissions_policy_features
 
 # 180 days, the floor recommended for a policy that is meant to stick.
 
@@ -443,6 +443,8 @@ def _analyze_rp(value):
         return [Finding("Referrer-Policy", "rp-invalid", {"value": value.strip()})]
     if effective == "unsafe-url":
         return [Finding("Referrer-Policy", "rp-unsafe-url")]
+    if effective == "no-referrer-when-downgrade":
+        return [Finding("Referrer-Policy", "rp-no-referrer-when-downgrade")]
     return []
 
 
@@ -672,15 +674,36 @@ def _csp_policies(present):
 def _restricts_framing(present):
     """Whether the CSP's frame-ancestors directive actually constrains framing.
 
-    A directive listing `*` permits every origin, which is the state it would be
-    reported for lacking, so it does not count as covering anything.
+    A directive listing a wildcard host -- `*`, or `https://*`, every origin
+    anyone would frame from -- permits what it would be reported for lacking,
+    so it does not count as covering anything.
     """
     # Every policy is enforced, so framing is restricted if any of them says so.
     for policy in _csp_policies(present):
         sources = parse_csp(policy).get("frame-ancestors")
-        if bool(sources) and "*" not in sources:
+        # Present and empty is 'none' in both engines -- nothing may frame it.
+        if sources is not None and not any(_wildcard_host(source) for source in sources):
             return True
     return False
+
+
+def _names_frame_ancestors(present):
+    """Whether any enforcing policy carries frame-ancestors, whatever it says.
+
+    Not `_restricts_framing()`: that asks whether framing is restricted, and
+    guards xfo-missing. This asks whether X-Frame-Options is read at all, and
+    both engines stop reading it the moment an enforcing policy carries the
+    directive -- `*` and an empty value included. Chromium's
+    AncestorThrottle::EvaluateXFrameOptions proceeds whenever
+    HeadersContainFrameAncestorsCSP() finds any kEnforce policy with it;
+    Firefox's FramingChecker.cpp says "Ignore x-frame-options if CSP with
+    frame-ancestors exists"; WebKit's ContentSecurityPolicy::
+    overridesXFrameOptions() returns true for any enforcing policy carrying
+    the directive, citing CSP3 for the MUST. A report-only policy does not
+    count in any of the three, and `_csp_policies()` reads only the enforcing
+    header.
+    """
+    return any("frame-ancestors" in parse_csp(policy) for policy in _csp_policies(present))
 
 
 def _protects_framing(present):
@@ -744,7 +767,7 @@ def _is_loopback(host):
 
     Parsed with `ipaddress` rather than compared as text, because four callers
     reach this predicate and no two of them spell an address the same way.
-    `_delivers()` re-attaches brackets by hand after taking the port off an
+    `_delivery()` re-attaches brackets by hand after taking the port off an
     authority; `_reporting_endpoints_apply()` and the cookie caller in
     `analyze()` pass `exchange.host()`, which is `urlsplit().hostname` with the
     brackets already stripped. An earlier version compared against the two
@@ -799,38 +822,74 @@ def _split_dictionary(value):
     return members
 
 
-def _delivers(url):
-    """Whether a browser would deliver reports to this endpoint URL.
+# Where an endpoint URL is delivered to, worst first.
+REACH = ("nowhere", "some", "everywhere")
+
+# A URL scheme, as the URL standard reads one: the first `:` after a run of
+# scheme characters makes the string absolute. `localhost:9000/r` has the
+# scheme `localhost` to both engines, so it is absolute and undeliverable.
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+
+def _delivery(url, relative_resolves=True):
+    """Where browsers deliver reports sent to this endpoint URL: one of REACH.
+
+    `relative_resolves` says whether every engine resolves a relative URL in
+    the header this came from. Reporting-Endpoints: yes (Firefox hands
+    NS_NewURI the document as base; Chromium resolves one leading slash).
+    Report-To: no -- Firefox's ParseReportToHeader calls NS_NewURI with no
+    base, so a path fails there and only Chromium keeps it (`some`), and any
+    other relative string is dropped by both (`nowhere`).
 
     Both engines drop an endpoint they cannot deliver to *before* registering
     its name -- Firefox `ReportingHeader.cpp` returns early on
     IsPotentiallyTrustworthyOrigin, Chromium's ProcessEndpointURLString on
-    SchemeIsCryptographic -- so a dropped endpoint leaves its group undefined
-    rather than merely unreachable. That is why this belongs here and not in a
-    finding of its own.
-
-    Two shapes are left alone because the engines disagree about them, and a
-    disagreement cannot be a defect: a loopback endpoint over plaintext, which
-    Firefox delivers to and Chromium discards, and a relative URL, which both
-    resolve but against different rules about what counts as relative.
+    SchemeIsCryptographic -- and they disagree about two shapes. A plaintext
+    loopback URL is a potentially trustworthy origin to Firefox and the spec
+    (Reporting API step 5.3) and not cryptographic to Chromium. A relative URL
+    is resolved against the document by Firefox and the spec, while Chromium's
+    IsAbsolutePath() takes exactly one leading slash and drops the rest as not
+    a URL. Each is "some": reports from one engine never arrive. They used to
+    be left alone because the engines disagree, which is the one-engine
+    suppression principle 8 forbids. "nowhere" is a scheme nothing delivers
+    to off the loopback; "everywhere" is https, wss, or a path.
     """
     url = url.strip().strip('"').strip()
-    scheme, separator, rest = url.partition("://")
-    if not separator:
-        # Relative, or not a URL at all. Firefox resolves anything relative
-        # against the document; Chromium only a leading-slash path. Saying
-        # nothing is the only answer true of both.
-        return True
+    if not _SCHEME.match(url):
+        if url.startswith("//"):
+            # Scheme-relative: an authority, which must name a host -- `//`
+            # alone is a URL in neither engine.
+            if not _authority_host(url.lstrip("/")):
+                return "nowhere"
+            return "some" if relative_resolves else "nowhere"
+        path = url.startswith("/")
+        if relative_resolves:
+            return "everywhere" if path else "some"
+        return "some" if path else "nowhere"
+    scheme, _, rest = url.partition(":")
     if scheme.lower() in REPORTING_SCHEMES:
-        return True
-    authority = rest.partition("/")[0].strip().lower()
-    # A bracketed IPv6 literal carries colons of its own, so the port comes off
-    # after the closing bracket rather than at the first colon.
+        # The URL standard's special-authority-ignore-slashes state: any run
+        # of slashes, none included, then an authority that must name a host.
+        # `https://` is a URL in neither engine (GURL and NS_NewURI both
+        # reject an empty host for a special scheme), so it defines nothing.
+        return "everywhere" if _authority_host(rest.lstrip("/")) else "nowhere"
+    if not rest.startswith("//"):
+        return "nowhere"
+    return "some" if _is_loopback(_authority_host(rest[2:])) else "nowhere"
+
+
+def _authority_host(text):
+    """The host of the authority `text` begins with, lowercased, or "".
+
+    A bracketed IPv6 literal carries colons of its own, so the port comes off
+    after the closing bracket rather than at the first colon; userinfo, if
+    any, comes off before either.
+    """
+    authority = re.split(r"[/?#]", text, 1)[0].strip().lower()
+    authority = authority.rpartition("@")[2]
     if authority.startswith("["):
-        host = authority.partition("]")[0] + "]"
-    else:
-        host = authority.partition(":")[0]
-    return _is_loopback(host)
+        return authority.partition("]")[0] + "]" if "]" in authority else ""
+    return authority.partition(":")[0]
 
 
 def _report_to_pairs(present):
@@ -944,9 +1003,11 @@ def _reporting_endpoints_apply(secure, host):
 # favour of Reporting-Endpoints and both engines still honour it, so it is
 # analysed rather than waved through -- but its absence is not a gap, which is
 # why neither of these is in SECURITY_HEADERS.
+# The last field is whether every engine resolves a relative endpoint URL in
+# that header; see _delivery().
 REPORTING_DEFINERS = (
-    ("Reporting-Endpoints", _reporting_endpoints, "re-invalid", "re-ineffective", "re-endpoint-undeliverable"),
-    ("Report-To", _report_to_pairs, "rt-invalid", "rt-ineffective", "rt-endpoint-undeliverable"),
+    ("Reporting-Endpoints", _reporting_endpoints, "re-invalid", "re-ineffective", "re-endpoint-undeliverable", True),
+    ("Report-To", _report_to_pairs, "rt-invalid", "rt-ineffective", "rt-endpoint-undeliverable", False),
 )
 
 
@@ -969,7 +1030,7 @@ def _analyze_reporting_endpoints(present, secure=True, host=None):
     the site or its users through one -- so all of them are notes.
     """
     findings = []
-    for name, parse, invalid, ineffective, undeliverable_code in REPORTING_DEFINERS:
+    for name, parse, invalid, ineffective, undeliverable_code, relative_resolves in REPORTING_DEFINERS:
         pairs = parse(present)
         if pairs is None:
             findings.append(Finding(name, invalid))
@@ -979,9 +1040,32 @@ def _analyze_reporting_endpoints(present, secure=True, host=None):
         if not _reporting_endpoints_apply(secure, host):
             findings.append(Finding(name, ineffective))
             continue
-        undeliverable = sorted({group for group, url in pairs if url is not None and not _delivers(url)})
+        # A group's reach is its BEST endpoint's: Chromium's
+        # ProcessEndpointGroup skips an endpoint it drops and removes the
+        # group only when none is left, and Firefox's Report-To loop
+        # `continue`s past one. `endpoints` keeps its old meaning -- every
+        # group with an endpoint something drops -- and two additive lists
+        # say what that costs: `partial` names the groups some browser still
+        # delivers to, `delivered` the groups every browser still delivers
+        # to by another endpoint. The rest are groups nothing reaches.
+        reach, flawed = {}, set()
+        for group, url in pairs:
+            if url is not None:
+                where = _delivery(url, relative_resolves)
+                reach[group] = max(reach.get(group, "nowhere"), where, key=REACH.index)
+                if where != "everywhere":
+                    flawed.add(group)
+        undeliverable = sorted(flawed)
         if undeliverable:
-            findings.append(Finding(name, undeliverable_code, {"endpoints": undeliverable}))
+            partial = [group for group in undeliverable if reach[group] == "some"]
+            delivered = [group for group in undeliverable if reach[group] == "everywhere"]
+            findings.append(
+                Finding(
+                    name,
+                    undeliverable_code,
+                    {"endpoints": undeliverable, "partial": partial, "delivered": delivered},
+                )
+            )
     return findings
 
 
@@ -1125,6 +1209,11 @@ def _suppress_redundant(findings, present):
     two. Only an effective header earns the suppression -- an X-Frame-Options
     browsers ignore protects nothing, and neither does `frame-ancestors *`.
 
+    The mirror of that rule needs presence, not effectiveness: once an
+    enforcing policy names frame-ancestors, browsers do not read
+    X-Frame-Options at all, so what is wrong with its value decides nothing.
+    Sending both for older browsers is a sensible configuration.
+
     COEP is judged the same way. It buys cross-origin isolation only alongside
     COOP same-origin, so on a page that does not ask for isolation its absence
     is the ordinary state of the web rather than a gap, and saying otherwise
@@ -1135,6 +1224,9 @@ def _suppress_redundant(findings, present):
         suppressed.add("csp-no-frame-ancestors")
     if _restricts_framing(present):
         suppressed.add("xfo-missing")
+    if _names_frame_ancestors(present):
+        suppressed.add("xfo-allow-from")
+        suppressed.add("xfo-invalid")
     if not _seeks_isolation(present):
         # Only the *absence* is excused. A response that actually sent
         # unsafe-none said something, and is answered wherever it says it.
@@ -1144,13 +1236,133 @@ def _suppress_redundant(findings, present):
         # wildcard never takes effect at all.
         suppressed.add("acao-wildcard")
     if _lookup(present, "Permissions-Policy") is not None:
-        # Chromium is the only engine that reads either header, and it has the
-        # modern one, so what the superseded spelling permits decides nothing.
-        suppressed.add("fp-wildcard")
+        # An empty Feature-Policy adds nothing to the merge Chromium makes of
+        # the two headers (see permissions_policy_features), so beside the
+        # new header it is exactly fp-deprecated's complaint and no more.
+        # fp-wildcard is NOT dropped here: the merge keeps every feature the
+        # new header does not name, so it is narrowed per feature below.
         suppressed.add("fp-empty")
-    if not suppressed:
+    findings = [f for f in findings if f.code not in suppressed]
+    return _narrow_fp_wildcard(findings, present)
+
+
+def _narrow_fp_wildcard(findings, present):
+    """fp-wildcard restricted to the features Permissions-Policy leaves to it.
+
+    Chromium -- the one engine reading either header -- keeps the new header's
+    declaration for a feature both set and appends the old header's for every
+    feature the new one does not name (PermissionsPolicyParser::ParseHeader).
+    So a Feature-Policy wildcard on a feature Permissions-Policy also sets
+    decides nothing, and one on a feature it does not is the live policy.
+    This used to drop the finding whenever the new header was present, which
+    was wrong in the only engine it could be wrong in.
+    """
+    overridden = permissions_policy_features(present)
+    if not overridden:
         return findings
-    return [f for f in findings if f.code not in suppressed]
+    narrowed = []
+    for finding in findings:
+        if finding.code == "fp-wildcard":
+            kept = [name for name in finding.data["features"] if name not in overridden]
+            if not kept:
+                continue
+            finding = finding._replace(data={"features": kept})
+        narrowed.append(finding)
+    return narrowed
+
+
+# A label nobody registers, asked about under a cookie's Domain: the preload
+# list answers true for it exactly when the Domain, an ancestor or its TLD is
+# preloaded with includeSubDomains -- the one question in_hsts_preload(D)
+# alone cannot answer, since it is true for a preloaded D either way. Checked
+# against all 95 543 force-https entries of Chromium's static list.
+PRELOAD_PROBE_LABEL = "hsts-coverage-probe"
+
+
+# What keeps a policy from counting at all: a browser ignores a malformed one,
+# max-age=0 deletes it, and a short one may expire under a cookie that outlives
+# it -- a judgement, decided 2026-12-15, rather than arithmetic against a
+# lifetime nobody can see for a session cookie.
+_HSTS_DISQUALIFIERS = frozenset(["hsts-malformed", "hsts-max-age-zero", "hsts-max-age-short"])
+
+
+def _hsts_covers(present, secure, host, domain):
+    """Whether this response's HSTS, or the preload list, covers every host a cookie goes to.
+
+    `domain` is the cookie's Domain attribute, or None for a host-only cookie.
+    HSTS counts only where a browser honours it: over https, on a host that is
+    not an IP address (Chromium's ProcessStrictTransportSecurityHeader returns
+    early for one), with one value and no defect against its strength.
+
+    A host-only cookie goes to this host alone, and a browser holding it
+    received the policy with it, so the first-visit gap preload closes does
+    not apply. A `Domain=D` cookie goes to D and everything under it: this
+    response covers that only if it came from D itself and says
+    includeSubDomains; otherwise only a preloaded subtree does.
+    """
+    if secure is not True or not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    value = _sole_value(present, "Strict-Transport-Security")
+    if value is None or any(f.code in _HSTS_DISQUALIFIERS for f in _analyze_hsts(value)):
+        return False
+    # An empty `Domain=` leaves the domain-attribute empty, which makes the
+    # cookie host-only (rfc6265bis storage model; Chromium's
+    # GetCookieDomainWithString() and Firefox's CookieParser agree). A bare
+    # `Domain=.` is NOT that: both engines keep the dot and refuse the
+    # cookie, so it earns cookie-domain-mismatch and never reaches tier 2.
+    if not domain:
+        return True
+    domain = domain.lstrip(".").lower()
+    if domain == host and "includesubdomains" in _parse_directives(value):
+        return True
+    if hsts.hstspreload is None:
+        return False
+    try:
+        ascii_domain = domain.encode("idna").decode("ascii")
+    except UnicodeError:
+        return False
+    return bool(hsts.hstspreload.in_hsts_preload(PRELOAD_PROBE_LABEL + "." + ascii_domain))
+
+
+def _mitigate_cookie_secure(findings, present, secure, host, trustworthy):
+    """cookie-no-secure back at note where HSTS covers the cookie, saying so.
+
+    A cross-header rule, so here rather than in cookies.py, which answers what
+    is wrong with one cookie and knows no sibling header. Coverage, never mere
+    presence -- Observatory softens on any passing HSTS, the version not to
+    copy. The finding is never dropped: its data gains `mitigations`, which is
+    what the lower level is derived from.
+
+    A misspelt Secure (an `error`) is never mitigated: the author asked for
+    Secure and did not get it, and HSTS does not change what they asked for.
+    Findings dedupe by data, so two cookies of one name can be one finding;
+    it is mitigated only if every non-Secure cookie of that name is covered --
+    every *stored* one: a refused namesake exists in no browser and must not
+    hold the stored cookie's finding at warning (second review, minor 1).
+    """
+    candidates = [f for f in findings if f.code == "cookie-no-secure" and f.level != "error"]
+    if not candidates:
+        return findings
+    by_name = {}
+    for cookie in cookies.stored_cookies(present, trustworthy, host):
+        if "secure" not in cookie.attributes:
+            by_name.setdefault(cookie.name, []).append(cookie)
+
+    def covered(name):
+        return all(_hsts_covers(present, secure, host, c.attributes.get("domain")) for c in by_name.get(name, ()))
+
+    result = []
+    for finding in findings:
+        if finding in candidates and by_name.get(finding.data["cookie"]) and covered(finding.data["cookie"]):
+            data = dict(finding.data, mitigations=["hsts"])
+            finding = finding._replace(data=data, level="note")
+        result.append(finding)
+    return result
 
 
 def analyze(exchange):
@@ -1208,7 +1420,9 @@ def analyze(exchange):
     # unknown is not plaintext -- treat it as trustworthy so nothing is
     # asserted on input nobody supplied.
     trustworthy = secure is not False or bool(host and _is_loopback(host))
-    findings.extend(cookies.analyze_cookies(present, trustworthy, host))
+    findings.extend(
+        _mitigate_cookie_secure(cookies.analyze_cookies(present, trustworthy, host), present, secure, host, trustworthy)
+    )
     # A repeated header can raise the same defect twice, and a defect is the pair
     # of a header and what is wrong with it: the second occurrence adds nothing.
     # Two *different* headers sharing a code stay, because they are two findings.

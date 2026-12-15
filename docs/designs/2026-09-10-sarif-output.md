@@ -216,8 +216,9 @@ preferred over a schemastore mirror on the permanence criterion
 
 Every code in `FINDING_SEVERITY`, in `sorted()` order — the order `explain`
 with no arguments prints. **Counts are derived, never written down**: the
-table held 118 codes when this design started and 119 by the time it was
-finished.
+table held 118 codes when this design started, 119 by the time it was
+finished, and 122 at the end of 2026-12-15 — each new code landed in `rules[]`
+with no change here, which is the point of deriving the count.
 
 That is a **floor, not an inventory of the array**: every finding code appears,
 and the array is not promised to contain only finding codes. See *Forward
@@ -284,7 +285,7 @@ would read it as a file named `example.com` at the repository root.
 future source (the `read` verb) must hand SARIF an absolute URL too.
 
 `ruleIndex` beside `ruleId` is redundancy the spec allows and worth paying: an
-array index instead of a scan of 119 descriptors, with the id keeping the file
+array index instead of a scan of the descriptor array, with the id keeping the file
 readable by hand.
 
 ### Provenance, cached once per target

@@ -30,6 +30,12 @@ to the rule (`messageStrings`) and the values belong to the result
 them for a terminal, or ignore them and read `data` -- which is the point, since
 the analysis is the asset and the wording is not.
 
+**No sentence names a browser.** "Some browsers" or "not all browsers", never
+which: engine behaviour changes and a report, once written, cannot be
+re-issued when it does. The engine specifics behind each sentence belong in a
+comment beside it and in CLAUDE.md, where they can be re-checked. The human's
+rule, 2026-12-15, pinned by `test_no_report_sentence_names_a_browser`.
+
 The templates use `str.format` field names matching the keys of `data`. A field
 that is a list is joined with commas by default; the handful of codes whose
 sentence cannot be written that way have an entry in `_DISPLAY` instead, which
@@ -83,13 +89,13 @@ MESSAGES = {
     "csp-no-default-src": (
         "present but sets neither default-src nor script-src, so script loading is left unrestricted"
     ),
-    "csp-wildcard": ("present but uses a wildcard source (*) in {directives}, allowing content from any origin"),
+    "csp-wildcard": "present but uses a wildcard host in {directives}, {effect}",
     "csp-no-frame-ancestors": (
         "present but sets no frame-ancestors directive, so the page can be framed by any origin"
     ),
     "csp-frame-ancestors-wildcard": (
-        "present but sets frame-ancestors to *, so the page can be framed by "
-        "any origin, exactly as if the directive were absent"
+        "present but sets frame-ancestors to {sources}, so any origin can frame the page, "
+        "and X-Frame-Options cannot help: browsers stop reading it once frame-ancestors is present"
     ),
     "csp-no-object-src": (
         "present but sets neither object-src nor default-src, so plugin content is left unrestricted"
@@ -98,9 +104,9 @@ MESSAGES = {
         "present but sets no base-uri directive, so an injected <base> tag can redirect every relative URL on the page"
     ),
     "csp-plain-scheme": (
-        "present but allows the bare scheme {schemes}, so anything served over "
-        "it counts as an allowed source: every host on the web for http: and "
-        "https:, any attacker-authored payload for data:"
+        "present but allows {schemes}, which admits a whole scheme rather than "
+        "a host: every host on the web for http and https, any "
+        "attacker-authored payload for data:"
     ),
     "csp-http-source": ("present but allows {sources} over plaintext HTTP, which anyone on the path can replace"),
     "csp-ip-source": (
@@ -120,6 +126,10 @@ MESSAGES = {
     ),
     "csp-invalid-keyword": (
         "present but lists {sources}, which is read as a hostname rather than the keyword it resembles"
+    ),
+    "csp-invalid-nonce-hash": (
+        "present but lists {sources}, which a browser drops rather than reads as a nonce or hash, "
+        "so it allows nothing and no longer cancels 'unsafe-inline' beside it"
     ),
     "csp-nonce-weak": (
         "present but its nonce {nonces} is guessable: nonces need at least "
@@ -145,7 +155,17 @@ MESSAGES = {
         "the very first visit is still unprotected"
     ),
     # -- cross-origin isolation and CORS ------------------------------------
-    "coop-unsafe-none": ("present but effectively unsafe-none ({value}), which provides no cross-origin isolation"),
+    # The loss is the opener, not isolation: only same-origin ever earns
+    # crossOriginIsolated (see isolation._seeks_isolation), while every COOP
+    # value but unsafe-none severs the reference a cross-origin opener holds.
+    "coop-unsafe-none": (
+        "present but effectively unsafe-none ({value}), so a cross-origin page that opens this one, or that it "
+        "opens, keeps a reference to its window"
+    ),
+    "coop-partial-support": (
+        "present and set to {value}, which not every browser recognises; one that does not falls back to "
+        "unsafe-none, and there a cross-origin page that opens this one keeps a reference to its window"
+    ),
     "coep-invalid": (
         "present but has an unrecognised value ({value}); expected unsafe-none, require-corp or credentialless"
     ),
@@ -216,8 +236,8 @@ MESSAGES = {
     ),
     "acma-invalid": (
         "present but its value ({value}) is not a number of seconds, so the "
-        "preflight cache interval asked for is not the one used: Chromium falls "
-        "back to five seconds and Firefox caches nothing"
+        "preflight cache interval asked for is not the one used: browsers fall "
+        "back to a default of their own, or cache nothing"
     ),
     # -- Permissions-Policy and Feature-Policy ------------------------------
     "pp-legacy-syntax": (
@@ -229,7 +249,7 @@ MESSAGES = {
     "pp-wildcard": ("present but allows {features} in every origin (*), including third party frames the page embeds"),
     "fp-deprecated": (
         "present but superseded by Permissions-Policy, which uses a different "
-        "syntax; only Chromium still honours this header"
+        "syntax; not every browser still honours this header"
     ),
     "fp-empty": "present but sets no feature, so it restricts nothing",
     "fp-wildcard": ("present but allows {features} in every origin (*), including third party frames the page embeds"),
@@ -248,8 +268,19 @@ MESSAGES = {
     ),
     "xcto-invalid": ("present but set to {value} rather than nosniff, so MIME type sniffing stays enabled"),
     "rp-invalid": ("present but carries no recognised policy token ({value}), so the browser default applies instead"),
+    # Firefox substitutes the default for these policies on cross-site
+    # subresource and iframe requests, and in private browsing on navigation
+    # too, but honours them on a top-level navigation in normal browsing
+    # (ReferrerInfo.cpp, ShouldIgnoreLessRestrictedPolicies). Hence "on
+    # navigation" stated plainly and "some browsers" for the rest.
     "rp-unsafe-url": (
-        "present but set to unsafe-url, which leaks the full URL, query string included, to third-party origins"
+        "present but set to unsafe-url, which sends the full URL, query string included, to other sites, "
+        "over plaintext HTTP too: on navigation, and in some browsers on subresource requests as well"
+    ),
+    "rp-no-referrer-when-downgrade": (
+        "present but set to no-referrer-when-downgrade, weaker than the browser default: the full URL, "
+        "query string included, goes to other sites over HTTPS, on navigation, and in some browsers on "
+        "subresource requests as well"
     ),
     "ct-no-charset": (
         "present as {media_type} with no charset parameter, so the encoding is "
@@ -288,8 +319,8 @@ MESSAGES = {
         "request destination the policy defines, so that entry is ignored"
     ),
     "ip-style-unsupported": (
-        "present and asks for style, which no engine implements yet -- Firefox "
-        "only behind a preference; the script destination beside it is "
+        "present and asks for style, which no browser implements yet other "
+        "than behind a preference; the script destination beside it is "
         "unaffected"
     ),
     "ip-endpoints-undefined": (
@@ -311,10 +342,13 @@ MESSAGES = {
         "Report-To header defines, so the policy applies and every report it "
         "would have sent is discarded"
     ),
+    # One sentence for two reaches, assembled by _undeliverable(): no browser
+    # delivers to a plaintext URL off the loopback; not every browser delivers
+    # to a plaintext loopback URL or to a relative one without a leading slash
+    # (Chromium drops both, Firefox and the spec resolve or trust them).
     "re-endpoint-undeliverable": (
-        "present but the endpoint behind {endpoints} is not a URL browsers "
-        "deliver reports to -- it must be HTTPS, or a loopback address -- so "
-        "anything reporting to that group is discarded"
+        "present but {verdict} -- an absolute HTTPS URL, or a path beginning with one slash, is delivered "
+        "to everywhere"
     ),
     "re-ineffective": (
         "present on a response that did not arrive over HTTPS, where browsers "
@@ -327,9 +361,8 @@ MESSAGES = {
         "undefined. Keys are lower-case: a-z, digits and _ - . * only"
     ),
     "rt-endpoint-undeliverable": (
-        "present but the endpoint behind {endpoints} is not a URL browsers "
-        "deliver reports to -- it must be HTTPS, or a loopback address -- so "
-        "anything reporting to that group is discarded"
+        "present but {verdict} -- only an absolute HTTPS URL is delivered to everywhere, since not every "
+        "browser resolves a relative one in this header"
     ),
     "rt-ineffective": (
         "present on a response that did not arrive over HTTPS, where browsers "
@@ -363,16 +396,15 @@ MESSAGES = {
         "nothing stores it"
     ),
     "xcsp-deprecated": (
-        "present but no browser has read this header since Firefox 23; if it is the only policy sent, the page has none"
+        "present but no current browser reads this header; if it is the only policy sent, the page has none"
     ),
     "xwkcsp-deprecated": (
-        "present but no browser has read this header since Chrome 25; if it is the only policy sent, the page has none"
+        "present but no current browser reads this header; if it is the only policy sent, the page has none"
     ),
     "xdpc-nonstandard": (
-        "present but no specification defines it: browser testing finds DNS "
-        "prefetching is a Chromium behaviour and that only Chrome acts on the "
-        "header, so this is a Chrome-only measure rather than a policy other "
-        "engines can be expected to honour"
+        "present but no specification defines it: not every browser acts on "
+        "the header, and in those that do 'on' only asks for the default, so "
+        "'off' is the one value that changes anything"
     ),
     "xpcdp-deprecated": (
         "present but permits no cross-domain policy file, which is the "
@@ -405,13 +437,12 @@ MESSAGES = {
     ),
     "cookie-samesite-invalid": (
         "{cookie} {setting}, which no browser recognises, so it "
-        "falls back to the default -- Lax in Chrome, and no cross-site "
-        "restriction at all in Firefox and Safari"
+        "falls back to the browser default, which in some browsers is no "
+        "cross-site restriction at all"
     ),
     "cookie-samesite-none-insecure": (
-        "{cookie} sets SameSite=None without Secure, so Chrome and Firefox "
-        "reject the cookie outright and Safari sends it cross-site in "
-        "cleartext"
+        "{cookie} sets SameSite=None without Secure, so some browsers reject "
+        "the cookie outright and others send it cross-site in cleartext"
     ),
     "cookie-secure-over-plaintext": (
         "{cookie} is marked Secure on a response that did not arrive over a "
@@ -432,13 +463,11 @@ MESSAGES = {
     "cookie-domain-mismatch": (
         "{cookie} sets Domain={domain}, which is not {host} nor a parent of it, so browsers reject the cookie"
     ),
-    "cookie-no-secure": (
-        "{cookie} has no Secure attribute, so the browser will send it over plaintext HTTP to this host"
-    ),
+    "cookie-no-secure": "{cookie} has no Secure attribute, so {exposure}",
     "cookie-no-httponly": ("{cookie} has no HttpOnly attribute, so scripts running in the page can read it"),
     "cookie-no-samesite": (
-        "{cookie} has no SameSite attribute; Chrome defaults it to Lax, while "
-        "Firefox and Safari send it on cross-site requests"
+        "{cookie} has no SameSite attribute, so the browser default applies, "
+        "which in some browsers is to send it on cross-site requests"
     ),
     "cookie-samesite-none": (
         "{cookie} sets SameSite=None, so it is sent on cross-site requests to this host by design"
@@ -457,7 +486,86 @@ def _scheme_pairs(data):
     # The pairing is what makes this readable -- a scheme is a defect in the
     # directive that lists it, not on its own -- so the data keeps them
     # together and only the sentence flattens them.
-    return {"schemes": ", ".join("%s in %s" % (item["scheme"], item["directive"]) for item in data["schemes"])}
+    # The source as written, so `https://*` reads as what the policy says
+    # rather than as the `https:` it means.
+    return {"schemes": ", ".join("%s in %s" % (item["source"], item["directive"]) for item in data["schemes"])}
+
+
+def _nonce_hash_sources(data):
+    # Each source with its fault beside it, which is the part a reader acts on.
+    return {"sources": ", ".join("%s (%s)" % (item["source"], item["fault"]) for item in data["sources"])}
+
+
+def _undeliverable(data):
+    # The groups split by reach: `partial` names those some browser still
+    # delivers to, `delivered` those every browser still delivers to by another
+    # endpoint; the rest are reached by nothing. Each kind gets its own clause
+    # and its own consequence, so "discarded" is never said of a group whose
+    # reports arrive. Both lists absent or empty, every group is one no browser
+    # delivers to, which is the sentence this always was.
+    partial = set(data.get("partial", ()))
+    delivered = set(data.get("delivered", ()))
+    groups = data["endpoints"]
+    nowhere = [group for group in groups if group not in partial and group not in delivered]
+    some = [group for group in groups if group in partial]
+    live = [group for group in groups if group in delivered]
+    clauses = []
+    if nowhere:
+        clauses.append(
+            "the endpoint%s behind %s %s any browser delivers reports to, so anything reporting to %s is discarded"
+            % _plural(nowhere, "is not a URL", "are not URLs")
+        )
+    if some:
+        clauses.append(
+            "the endpoint%s behind %s %s not every browser delivers reports to, so in some browsers anything "
+            "reporting to %s is discarded" % _plural(some, "is one", "are ones")
+        )
+    if live:
+        if len(live) == 1:
+            clauses.append("%s lists an endpoint browsers drop beside one they keep, so its reports still arrive" % live[0])
+        else:
+            clauses.append(
+                "%s each list an endpoint browsers drop beside one they keep, so their reports still arrive"
+                % _joined(live)
+            )
+    return {"verdict": "; ".join(clauses)}
+
+
+def _plural(groups, one, many):
+    # ("" or "s", the groups, the verb phrase, "that group" or "those groups")
+    if len(groups) == 1:
+        return ("", groups[0], one, "that group")
+    return ("s", _joined(groups), many, "those groups")
+
+
+def _wildcard_effect(data):
+    # A wildcard in a fetch directive loads content; in base-uri it lets an
+    # injected <base> re-point every relative URL. One code, so one claim in
+    # the combiner, and two consequences to say.
+    directives = data["directives"]
+    loads = [name for name in directives if name != "base-uri"]
+    if not loads:
+        effect = "so an injected <base> tag can point every relative URL at any origin"
+    elif "base-uri" in directives:
+        effect = "allowing content from any origin, and letting an injected <base> tag point every relative URL anywhere"
+    else:
+        effect = "allowing content from any origin"
+    return {"directives": _joined(directives), "effect": effect}
+
+
+def _no_secure(data):
+    # Strict-Transport-Security covering the cookie changes what the missing
+    # attribute costs, not whether it is missing -- so the subject stays and
+    # the consequence says which case this is.
+    fields = _cookie_subject(data)
+    if "hsts" in data.get("mitigations", ()):
+        fields["exposure"] = (
+            "only Strict-Transport-Security keeps it off plaintext HTTP, and only in browsers "
+            "that have already seen that policy"
+        )
+    else:
+        fields["exposure"] = "the browser will send it over plaintext HTTP to this host"
+    return fields
 
 
 def _hsts_problem(data):
@@ -549,6 +657,8 @@ def _unknown_attribute(data):
 _DISPLAY = {
     "csd-unknown-type": _quoted_types,
     "csp-plain-scheme": _scheme_pairs,
+    "csp-wildcard": _wildcard_effect,
+    "csp-invalid-nonce-hash": _nonce_hash_sources,
     "hsts-malformed": _hsts_problem,
     "hsts-preload-ineffective": _hsts_unmet,
     "ip-no-blocked-destinations": _ip_detail,
@@ -558,7 +668,7 @@ _DISPLAY = {
     "cookie-domain-mismatch": _cookie_subject,
     "cookie-no-httponly": _cookie_subject,
     "cookie-no-samesite": _cookie_subject,
-    "cookie-no-secure": _cookie_subject,
+    "cookie-no-secure": _no_secure,
     "cookie-oversized": _cookie_subject,
     "cookie-partitioned-insecure": _cookie_subject,
     "cookie-persistent": _cookie_subject,
@@ -568,6 +678,8 @@ _DISPLAY = {
     "cookie-samesite-none-insecure": _cookie_subject,
     "cookie-secure-over-plaintext": _cookie_subject,
     "cookie-unknown-attribute": _unknown_attribute,
+    "re-endpoint-undeliverable": _undeliverable,
+    "rt-endpoint-undeliverable": _undeliverable,
 }
 
 

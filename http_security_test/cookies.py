@@ -708,6 +708,77 @@ def _exempts_persistence(attributes, date=None):
     return when <= (date or _DELETION_CUTOFF)
 
 
+# The tier-1 codes that mean NO browser stores the cookie. A cookie carrying
+# one earns tier 1 only: every tier-2 finding describes what a stored cookie
+# does, and "will send it over plaintext" or "lives for a year" would
+# describe a cookie that does not exist, beside the finding that already
+# says why.
+#
+# The bar is every browser, never most -- the human's rule, 2026-12-15: "if
+# only some browsers are unprotected, we still report the issue", because a
+# suppression grounded in a majority assures the reader of a protection some
+# of their users do not have. So an entry needs the refusal to be what
+# rfc6265bis's storage model requires AND no engine on record storing the
+# cookie anyway; BCD `http/headers/Set-Cookie.json` is the record. That bar
+# is why cookie-samesite-none-insecure is NOT here: `none_requires_secure`
+# is Safari `false`, so Safari stores that cookie and sends it cross-site,
+# and the tier-2 facts about it are true there. Nor are
+# cookie-samesite-invalid, cookie-partitioned-insecure and
+# cookie-unknown-attribute, for the simpler reason that the cookie is stored
+# everywhere -- only an attribute is lost.
+COOKIE_REFUSED_CODES = (
+    "cookie-control-character",
+    "cookie-domain-mismatch",
+    "cookie-hidden-prefix",
+    "cookie-oversized",
+    "cookie-prefix-violated",
+    "cookie-secure-over-plaintext",
+)
+
+# The prefixes every engine enforces (BCD `host_secure_prefixes`: Chrome 49 /
+# Firefox 50 / Safari 13). `__Http-` and `__Host-Http-` are not among them
+# (`http_host-http_prefixes`: Safari false), so a violation of those is a
+# refusal in some browsers only and cannot suppress tier 2.
+UNIVERSAL_PREFIXES = frozenset(["__Secure-", "__Host-"])
+
+
+def _universal_prefix_of(prefix):
+    """The universally enforced prefix `prefix` begins with, or None.
+
+    Every engine matches a prefix with startswith (Chromium kPrefixes in
+    cookie_util.cc, WebKit CookieJarDB.cpp), so to one that knows only
+    `__Host-`, a `__Host-Http-` cookie IS a `__Host-` cookie and is held to
+    that prefix's rules. The prefix spellings are canonical, as the finding
+    carries them.
+    """
+    return next((universal for universal in UNIVERSAL_PREFIXES if prefix.startswith(universal)), None)
+
+
+def _refuses(finding):
+    """Whether this tier-1 finding means no browser stores the cookie.
+
+    A prefix violation refuses the cookie everywhere when the prefix is one
+    every engine enforces -- or when it is built on one (`__Host-Http-` on
+    `__Host-`) and the cookie fails a rule the shorter prefix makes too: the
+    engines that know the long prefix refuse it under that, and the one that
+    does not refuses it under the short one. Failing only the long prefix's
+    own rule (`HttpOnly`) is a refusal in some browsers, and tier 2 runs.
+    """
+    if finding.code not in COOKIE_REFUSED_CODES:
+        return False
+    if finding.code == "cookie-hidden-prefix":
+        return _universal_prefix_of(finding.data["prefix"]) is not None
+    if finding.code == "cookie-prefix-violated":
+        prefix = finding.data["prefix"]
+        universal = _universal_prefix_of(prefix)
+        if universal is None:
+            return False
+        if universal == prefix:
+            return True
+        return bool(set(finding.data["unmet"]) & set(PREFIX_REQUIREMENTS[universal.lower()]))
+    return True
+
+
 def _hardening_findings(cookie, host, date=None):
     """Tier 2: gaps that are only defects on a cookie that matters."""
     if is_infrastructure_name(cookie.name):
@@ -716,7 +787,6 @@ def _hardening_findings(cookie, host, date=None):
         return []
     findings = []
     attributes = cookie.attributes
-    secure = "secure" in attributes
     for attribute, (code, _) in _HARDENING.items():
         if attribute in attributes:
             continue
@@ -725,13 +795,13 @@ def _hardening_findings(cookie, host, date=None):
             Finding("Set-Cookie", code, {"cookie": cookie.name, "evidence": evidence}, _level_from(evidence))
         )
 
-    # Gated on Secure: once cookie-samesite-none-insecure has already said
-    # Chrome and Firefox reject the cookie outright, a tier-2 fact about what
-    # a cross-site-sent cookie "does" would contradict tier 1's own verdict on
-    # the same response. Safari's part of the story -- it sends the cookie
-    # cross-site in cleartext regardless -- is already in that tier-1 message.
+    # Not gated on Secure. Without it the cookie also earned
+    # cookie-samesite-none-insecure, and an older gate skipped this finding
+    # for that reason -- two engines refuse the cookie. The third stores it
+    # and sends it cross-site, so the fact below is true for that browser's
+    # users, and a suppression needs every browser (see COOKIE_REFUSED_CODES).
     samesite = attributes.get("samesite")
-    if samesite is not None and samesite.lower() == "none" and secure:
+    if samesite is not None and samesite.lower() == "none":
         evidence = _matters(cookie)
         findings.append(
             Finding(
@@ -750,13 +820,11 @@ def _hardening_findings(cookie, host, date=None):
             )
         )
 
-    # Gated on the domain actually matching the host, reusing the same
-    # `_domain_matches` tier 1 already computes cookie-domain-mismatch from:
-    # once that finding has said browsers reject the cookie outright, a
-    # tier-2 fact about the subdomains it would have widened to is
-    # meaningless for the same response.
+    # No match test: a Domain the host does not match earned
+    # cookie-domain-mismatch, one of COOKIE_REFUSED_CODES. `host` stays
+    # because the mismatch can only be judged with one.
     domain = attributes.get("domain")
-    if domain and host and _domain_matches(domain, host):
+    if domain and host:
         evidence = _matters(cookie)
         findings.append(
             Finding(
@@ -767,6 +835,18 @@ def _hardening_findings(cookie, host, date=None):
             )
         )
     return findings
+
+
+def stored_cookies(present, trustworthy, host):
+    """The cookies some browser stores: every parsed cookie that earns no tier-1
+    finding in COOKIE_REFUSED_CODES. What a cross-header rule should reason
+    over -- a refused cookie exists in no browser, so it can neither be
+    protected nor block the protection of a namesake."""
+    return [
+        cookie
+        for cookie in parse_cookies(present)
+        if not any(_refuses(f) for f in _analyze_one(cookie, trustworthy, host))
+    ]
 
 
 def analyze_cookies(present, trustworthy, host):
@@ -788,6 +868,8 @@ def analyze_cookies(present, trustworthy, host):
     findings = []
     date = _response_date(present)
     for cookie in parse_cookies(present):
-        findings.extend(_analyze_one(cookie, trustworthy, host))
-        findings.extend(_hardening_findings(cookie, host, date))
+        tier_1 = _analyze_one(cookie, trustworthy, host)
+        findings.extend(tier_1)
+        if not any(_refuses(f) for f in tier_1):
+            findings.extend(_hardening_findings(cookie, host, date))
     return findings

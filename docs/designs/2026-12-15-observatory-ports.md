@@ -1,8 +1,9 @@
 # What the Observatory comparison changes
 
-2026-12-15. Status: design agreed; the fetch group (items 1–3) implemented the
-same day, per `docs/superpowers/plans/2026-12-15-observatory-fetch-group.md`,
-the rules group (items 4–7) not yet. The four decisions it
+2026-12-15. Status: all seven implemented the same day — the fetch group
+(items 1–3) per `docs/superpowers/plans/2026-12-15-observatory-fetch-group.md`,
+the rules group (items 4–7) per
+`docs/superpowers/plans/2026-12-15-observatory-rules-group.md`. The four decisions it
 needed are recorded at the end. The corpus measurement then found two
 neighbouring false negatives, described at the end of section 4, and both
 were taken into item 4. No decision is open. Two
@@ -42,7 +43,10 @@ Analyser:
 7. HSTS that *covers* a cookie de-escalates `cookie-no-secure` on it.
 
 Code count goes from 119 to 121: `rp-no-referrer-when-downgrade` and
-`csp-invalid-nonce-hash`.
+`csp-invalid-nonce-hash`. Later the same day, outside these seven items, two
+standing rules were set and every suppression audited against one of them;
+that added `coop-partial-support` and the count stands at 122. See *Decided
+after the build*, below.
 
 ## What does not, and why
 
@@ -224,11 +228,21 @@ corpus:
 - `chrome-extension://*` in `script-src` is a correct configuration on
   vercel.com, now.sh and nextjs.org (3 values, 8 domains). Reading any scheme
   as "every host" would rate it `error`.
-- `data://*` is **not** `data:`. Firefox's `nsCSPHostSrc::permits` refuses a
-  `*` host for data, blob and filesystem URLs before it looks at the scheme
+- `data://*` is **not a host wildcard** — and the first ruling here, "not
+  `data:`, it matches nothing", was superseded the same day. Firefox's
+  `nsCSPHostSrc::permits` refuses a `*` host for data, blob and filesystem
+  URLs before it looks at the scheme
   (`if (aUri->SchemeIs("blob") || aUri->SchemeIs("data") || aUri->SchemeIs("filesystem")) { return false; }`),
-  so it matches nothing there. Chromium's handling was not traced. It appears
-  7 times in the corpus, in `font-src` and `img-src` only.
+  so it matches nothing *there*. Chromium was then traced, in the principle 8
+  audit: both matchers — network `csp_source.cc` `SourceAllowHost()` and
+  Blink `csp_source.cc` `HostMatches()` — pass an empty host for a
+  non-standard URL, and a `*` host-part with no host of its own matches it
+  unconditionally, so `script-src data://*` runs any `data:` script in
+  Chromium. One engine open is enough. It is a `csp-plain-scheme` claim on
+  `data:` since 2026-12-15 (`_scheme_wildcard()`), for the XSS directives
+  only, and never a framing wildcard: a `data:` document cannot be a
+  top-level ancestor. It appears 7 times in the corpus, in `font-src` and
+  `img-src` only, so zero domains change.
 
 A wildcard host with a **path** (`https://*/static/`) is left alone. The path
 is a real restriction and the two are not equivalent. Ten values in the corpus
@@ -273,6 +287,29 @@ values, 43 476 domains.
 - **`base-uri *` nearly always sits beside `script-src * 'unsafe-inline'`.**
   Two domains, uoou.cz and uoou.gov.cz, carry a script nonce, which is the case
   `base-uri` exists to protect.
+
+### Re-measured against the implementation
+
+Same corpus, same method, 2026-12-15, the implementation against the
+analyser at `8ea1498`, each run in its own process over `data.db` opened
+read-only. Counted at the claim, `(code, directive)`, as the prototype was:
+
+| | domains | prototype |
+| --- | --- | --- |
+| gain a `csp-plain-scheme` claim from a wildcard host | 24 | 24 |
+| gain a `csp-plain-scheme` claim from the narrowed exemption | 88 | 88 |
+| gain `csp-wildcard` on `base-uri` | 29 | 29 |
+| gain `csp-frame-ancestors-wildcard` | **8** | 24, plus one `http://*:*` |
+| gain `csp-unsafe-inline` | 1 (calyxinstitute.org) | 1 |
+| gain `csp-invalid-nonce-hash` | 2, both `'nonce-'`, both `error` | 2 |
+| lose `csp-nonce-weak` | the same 2 | — |
+
+No other code moved on any domain, and no engine-specific nonce or hash
+spelling turned up. **The `frame-ancestors` figure below was wrong**: a
+direct count of `data.db` finds the scheme-wildcard spellings in
+`frame-ancestors` 10 times over 8 domains (`https://*` ×8, `http://*` ×1,
+`http://*:*` ×1), and the implementation flags exactly those 8. The 24 was
+probably carried over from the `csp-plain-scheme` row.
 
 ### Two neighbours the measurement found
 
@@ -400,6 +437,17 @@ with item 4; the other two stay out of scope.
   through `default-src`, do not intersect on `script-src`. Cosmetic in the one
   case found.
 
+### Amended after the build: what a surviving claim carries
+
+The combiner kept the *first* policy's finding for a code and narrowed its
+directives to the survivors, so `script-src https:` beside `script-src
+https://*` listed one source, and the sibling's — the one a reader still has
+to fix — vanished. `csp-invalid-nonce-hash` had a merger of its own because
+its level is per finding. Fixed 2026-12-15 as a deferred minor: `_merged()`
+unions every policy's data lists, sorted as one policy sorts its own, and
+takes the worst level any policy earned, for every code, syntax codes
+included. Codes and levels are unchanged; only `data` grows.
+
 ## 5. Referrer-Policy
 
 **`rp-missing` becomes `note`.** Absence gets the browser default, and the
@@ -450,9 +498,13 @@ Three more details the sentences must not get wrong:
 - A site the user has switched tracking protection off for is exempt.
 - Requests triggered by the system or an extension are exempt.
 
-The new template, and `rp-unsafe-url`'s reworded one, say the full URL goes to
-other sites on navigation in every engine, and on subresource requests outside
-Firefox.
+The new template, and `rp-unsafe-url`'s reworded one, first said the full URL
+goes to other sites on navigation in every engine and on subresource requests
+outside Firefox; the whole-branch review made that "every browser but Firefox
+in private browsing". Then principle 9 — no report sentence names a browser —
+took the names out again: both now read "on navigation, and in some browsers
+on subresource requests as well", and the table above lives in the comment
+beside them, where it can be re-checked. The finding's rating did not move.
 
 ## 6. X-Frame-Options beside `frame-ancestors`
 
@@ -511,6 +563,36 @@ a cookie lifetime nobody can see for a session cookie.
 author asked for `Secure` and did not get it. HSTS does not change what they
 asked for.
 
+**Amended after the build, the same day.** Three things the rule met once it
+ran:
+
+- **An empty `Domain=` is host-only; `Domain=.` is not.** rfc6265bis's storage
+  model makes an empty domain-attribute a host cookie, and Chromium's
+  `GetCookieDomainWithString()` agrees, so `sid=x; Domain=` is covered as a
+  host-only cookie is. A bare dot is a different case, and was first read
+  wrongly as the same one: Firefox's `CookieParser.cpp` strips a leading dot
+  "but not if it's otherwise an empty host", Chromium canonicalises it to no
+  registrable domain, and both refuse the cookie — so `cookie-domain-mismatch`
+  on it is correct and it never reaches this rule.
+- **A cookie no browser stores earns tier 1 only.** It began with the
+  prefixed case — `__Secure-sid=x` without `Secure` got the softened sentence
+  though the browser refuses it outright — and the human widened it to every
+  refusal: `cookies.COOKIE_REFUSED_CODES` names the tier-1 codes whose
+  refusal rfc6265bis mandates, and a cookie carrying one gets no
+  `cookie-no-secure`, `-no-httponly`, `-no-samesite`, `-persistent`,
+  `-domain-broad` or `-samesite-none`, every one of which describes a stored
+  cookie. It replaced two narrower gates that did this for one code each.
+- **The bar for that table is every browser, never most** (principle 8,
+  below). `cookie-samesite-none-insecure` is *not* in it — BCD
+  `none_requires_secure` is Safari `false`, so Safari stores the cookie and
+  the tier-2 facts are true there — and the two prefix codes count only for
+  `__Secure-` and `__Host-` (`http_host-http_prefixes` is Safari `false`).
+  Not by equality, though, after the second review: every engine matches a
+  prefix with `startswith`, so a `__Host-Http-` cookie is a `__Host-` cookie
+  to the engine that does not know the longer one, and failing a rule the
+  shorter prefix makes too (`Secure`, `Path`, `Domain`) refuses it everywhere;
+  only failing `HttpOnly` alone is a some-browsers refusal.
+
 **Where it lives.** `response.py`, as a pass over the cookie findings after
 `analyze_cookies()` returns. `cookies.py` answers what is wrong with a cookie
 and knows no sibling header; this is what a sibling makes of it.
@@ -563,8 +645,10 @@ What is specific here:
   recorded, header for header.
 - **Item 4**: the two-policy case — `script-src https:` beside `script-src
   https://*` — must report one claim, and `'self'` beside either must report
-  none. `chrome-extension://*`, `data://*` and `https://*/path/` must each
-  report nothing. `*:443` and `*:*` need hand-written cases. `frame-ancestors
+  none. `chrome-extension://*` and `https://*/path/` must each report
+  nothing; `script-src data://*` must report `csp-plain-scheme` on `data:` and
+  `img-src data://*` nothing (amended with the principle 8 audit — the first
+  draft had `data://*` reporting nothing). `*:443` and `*:*` need hand-written cases. `frame-ancestors
   https://*` must earn `csp-frame-ancestors-wildcard` and must not suppress
   `xfo-missing`; `frame-ancestors https://example.com` must do neither.
   `'nonce-'`, `'nonce-ab!cd'`, `'sha256-'` and `'sha256-ab!cd'` beside
@@ -630,6 +714,72 @@ And one more the same day, after the corpus measurement:
   (empty, or a character in neither base64 alphabet) — tiered by fault, never
   by engine. `csp-unsafe-inline` stays `error` in both tiers.
 
+### Decided after the build, the same day
+
+Two standing rules, now CLAUDE.md principles 8 and 9, and what each moved.
+
+- **A suppression needs every browser, never most.** "If only some browsers
+  are unprotected, we still report the issue" — lower the rating when the
+  exposure is narrow, never drop the finding. Raised over
+  `cookie-samesite-none-insecure`, which had been treated as a refusal on the
+  strength of two engines. Every suppression in the analyser was then audited
+  against it. Kept, each spec-mandated and read in all three engines: XFO
+  defects moot beside an enforcing `frame-ancestors` (item 6, with WebKit's
+  `overridesXFrameOptions()` added to the two citations), `xfo-missing` beside
+  an effective one, `csp-no-frame-ancestors` beside an effective XFO,
+  `'unsafe-inline'` beside a nonce, hash or `'strict-dynamic'`,
+  `acao-wildcard` beside `ACAC: true`, HSTS over plaintext. Changed, four:
+  `fp-wildcard` was dropped whenever Permissions-Policy was present, but
+  Chromium *merges* the two headers and keeps every feature the new one does
+  not name (`PermissionsPolicyParser::ParseHeader`), so it is narrowed per
+  feature — and, after the second review, only against a header Blink keeps:
+  it parses the header as an RFC 8941 dictionary and drops it whole on any
+  error, so `policies._is_sf_dictionary()` now decides `pp-invalid`, the
+  narrowing and `fp-conflicts` alike (144 corpus values on 207 domains change
+  verdict, all toward Blink; 168 of those domains send a header Blink drops
+  and were silent before); reporting endpoints the engines disagree about — a
+  plaintext loopback URL, a relative one without a leading slash — were left
+  alone *because* they disagree, and are now `re-`/`rt-endpoint-undeliverable`
+  at `note` with the groups some browser still delivers to named in a
+  `partial` list and, after the second review, those every browser still
+  reaches by another endpoint in a `delivered` list — a group's reach is its
+  best endpoint's in both engines, and Report-To resolves no relative URL in
+  Firefox, so a path is Chromium-only there; `noopener-allow-popups` was
+  accepted as valid and is now
+  `coop-partial-support`, a `note` (BCD: Firefox `false`, and an engine that
+  does not know a COOP value treats it as `unsafe-none`); and `data://*`,
+  above. Not browser suppressions and outside the bar: `REPRESENTATION_HEADERS`,
+  `coep-missing`, the infrastructure-name cookie skip, the `__Host-` Domain
+  tolerance on an IP host.
+- **No report sentence names a browser.** "Some browsers" or "not every
+  browser", never which: a report cannot be re-issued when an engine changes
+  its mind, and one sentence (`xdpc-nonstandard`, "Chrome-only") had already
+  been wrong for four months while CLAUDE.md recorded the correction. Eleven
+  sentences were reworded — items 5's two among them — and
+  `test_no_report_sentence_names_a_browser` scans every template, consequence
+  and rendered sentence. Engine detail moved into the comment beside each
+  sentence.
+- **The three deferred minors were fixed** rather than left: the combiner's
+  first-policy-only data (item 4), the empty `Domain=` (item 7), and the
+  prefixed-cookie sentence that grew into the refused-cookie rule (item 7).
+- **A second fresh review ran on everything after the first**, and found no
+  Critical, three Important and seven Minor. The three Important were fixed
+  in one pass, each test-first, and are folded into the bullets above: the
+  prefix lattice (`__Host-Http-` ⊃ `__Host-`), the structured-field grammar
+  for Permissions-Policy, and reporting group reach by best endpoint with
+  Report-To's relative URLs. The seven Minors were then fixed too, by
+  request, each test-first: the undeliverable sentence qualifies each group
+  kind by its own consequence, so "discarded" is never said of a group whose
+  reports arrive; a refused namesake no longer blocks HSTS mitigation of a
+  stored cookie (`cookies.stored_cookies()`); an endpoint URL naming no host
+  (`https://`, `//`) is `nowhere`; repeated Permissions-Policy headers are
+  read joined with `, `, as Chromium joins them; `_merged()` keeps absent
+  data absent; the two COOP sentences name the loss as the opener's window
+  reference rather than "isolation"; and the counts were brought current.
+  Still open from the review: whether Firefox *delivers* Report-To reports to
+  a plaintext non-loopback endpoint (its parse checks no trust); `nowhere` is
+  kept there on the spec and Chromium.
+
 ## Verified, with sources
 
 Read online from `main`, 2026-12-15.
@@ -641,7 +791,7 @@ Read online from `main`, 2026-12-15.
 | Same, Firefox, with scheme and port then checked | `dom/security/nsCSPUtils.cpp`, `nsCSPHostSrc::permits` |
 | Default referrer policy | Chromium `referrer_utils.cc`; Firefox `StaticPrefList.yaml`; WebKit `ReferrerPolicy.h`; BCD `Referrer-Policy.json` |
 | Firefox ignores relaxed policies cross-site | `StaticPrefList.yaml`, pref comment only |
-| XFO ignored beside enforcing `frame-ancestors` | Chromium `ancestor_throttle.cc`; Firefox `FramingChecker.cpp` |
+| XFO ignored beside enforcing `frame-ancestors` | Chromium `ancestor_throttle.cc`; Firefox `FramingChecker.cpp`; WebKit `ContentSecurityPolicy.cpp`, `overridesXFrameOptions()` (on disk, principle 8 audit) |
 | HSTS ignored on IP hosts and on certificate errors | Chromium `url_request_http_job.cc` |
 | urllib forwards request headers on redirect | CPython `urllib.request.HTTPRedirectHandler.redirect_request` |
 | A user `Cookie` header suppresses the jar's | CPython `http.cookiejar.CookieJar.add_cookie_header` |
@@ -664,6 +814,27 @@ Read or measured by the second session, on disk:
 | A nonce needs a non-empty base64 value | Chromium `content_security_policy.cc`, `ParseNonce()` and `IsBase64()`; Firefox `nsCSPParser.cpp`, `nonceSource()` and `isValidBase64Value()`; read online 2026-12-15 |
 | What each engine accepts as a nonce and as a hash, and that a rejected one is dropped | Chromium `ParseNonce()`, `ParseUnquotedHash()`, `IsBase64()`; Firefox `isValidBase64Value()`, `ExtractAlgorithmAndHash()`; WebKit `parseNonceSource()` (`ContentSecurityPolicySourceList.cpp`), `parseCryptographicDigest()` (`ResourceCryptographicDigest.cpp`) |
 | Prevalence of a nonce or hash no engine parses | OWASP `data.db`, through `_analyze_csp_all` with `_ignores_unsafe_inline` monkeypatched |
+
+Read on disk in the principle 8 audit, later the same day:
+
+| Claim | Source |
+| --- | --- |
+| A `*` host with no host of its own matches a hostless (`data:`) URL in Chromium, at both layers | network `services/network/public/cpp/content_security_policy/csp_source.cc`, `SourceAllowHost()`; Blink `third_party/blink/renderer/core/frame/csp/csp_source.cc`, `HostMatches()` |
+| Chromium merges Feature-Policy into Permissions-Policy, keeping features the new header does not name | `third_party/blink/renderer/core/permissions_policy/permissions_policy_parser.cc`, `ParseHeader()` |
+| Chromium drops a reporting endpoint that is not cryptographic, and a relative one without exactly one leading slash | `net/reporting/reporting_header_parser.cc`, `ProcessEndpointURLString()` and `IsAbsolutePath()` |
+| `__Secure-`/`__Host-` are enforced everywhere; `__Http-`/`__Host-Http-` and `SameSite=None`-requires-`Secure` are not Safari | BCD `http/headers/Set-Cookie.json`: `host_secure_prefixes`, `http_host-http_prefixes`, `SameSite.none_requires_secure` |
+| An empty `Domain=` is a host cookie; a bare `Domain=.` is refused | Chromium `net/cookies/cookie_util.cc`, `GetCookieDomainWithString()`; Firefox `netwerk/cookie/CookieParser.cpp` ("not if it's otherwise an empty host") |
+| `data://*` changes no corpus domain | OWASP `data.db`, through `_analyze_csp_all`, old branch against new |
+
+Read on disk after the second review, the same day:
+
+| Claim | Source |
+| --- | --- |
+| Blink drops a Permissions-Policy header whole on any structured-field parse error, and reads a bare key as an empty allowlist | `third_party/blink/renderer/core/permissions_policy/permissions_policy_parser.cc`, `ParsePermissionsPolicyToIR()` and its `process_item` |
+| Firefox resolves a Report-To endpoint with no base URL and no trust check; Reporting-Endpoints gets both | `dom/reporting/ReportingHeader.cpp`, `ParseReportToHeader` (`NS_NewURI(uri, endpointString)`) against the Reporting-Endpoints loop (`NS_NewURI(..., baseURL)`, `IsPotentiallyTrustworthyOrigin`) |
+| Chromium keeps a reporting group while any endpoint parses | `net/reporting/reporting_header_parser.cc`, `ProcessEndpointGroup` (`if (endpoints.empty())`) |
+| Every engine matches a cookie prefix with startswith | Chromium `net/cookies/cookie_util.cc` `kPrefixes`; WebKit `Source/WebCore/platform/network/curl/CookieJarDB.cpp` |
+| Permissions-Policy verdicts that change under the real grammar | OWASP `data.db`, 2 620 distinct values through old and new `_analyze_pp` |
 
 ## Open
 
@@ -731,8 +902,11 @@ Each is a task before the item it belongs to.
   `test_a_redirect_to_plaintext_withholds_every_extra_header` is that
   reproduction, and it failed on exactly that before the fix.
 - Item 2: an application that actually fails without the jar.
-- Item 4: what Chromium does with `data://*`. Only Firefox was read; the rule
-  does not depend on the answer, since `data` is excluded either way.
+- ~~Item 4: what Chromium does with `data://*`. Only Firefox was read; the rule
+  does not depend on the answer, since `data` is excluded either way.~~
+  Verified 2026-12-15 in the principle 8 audit, and the premise was wrong
+  twice: Chromium matches every `data:` URL, so the rule *did* depend on the
+  answer, and `data` is no longer excluded — see item 4.
 
 ## Parked: redirects that do not upgrade
 

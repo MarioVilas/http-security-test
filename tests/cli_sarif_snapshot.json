@@ -513,6 +513,22 @@
               }
             },
             {
+              "id": "coop-partial-support",
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Cross-Origin-Opener-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-663"
+                ],
+                "header": "Cross-Origin-Opener-Policy",
+                "consequences": [
+                  "cross-origin-leak"
+                ]
+              }
+            },
+            {
               "id": "coop-report-to-undefined",
               "defaultConfiguration": {
                 "level": "note"
@@ -716,6 +732,24 @@
                 "consequences": [
                   "xss"
                 ]
+              }
+            },
+            {
+              "id": "csp-invalid-nonce-hash",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Content-Security-Policy",
+              "properties": {
+                "tags": [
+                  "external/capec/capec-063",
+                  "external/cwe/cwe-079"
+                ],
+                "header": "Content-Security-Policy",
+                "consequences": [
+                  "xss"
+                ],
+                "escalatable": true
               }
             },
             {
@@ -1460,6 +1494,22 @@
             {
               "id": "rp-missing",
               "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Referrer-Policy",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-200"
+                ],
+                "header": "Referrer-Policy",
+                "consequences": [
+                  "data-disclosure"
+                ]
+              }
+            },
+            {
+              "id": "rp-no-referrer-when-downgrade",
+              "defaultConfiguration": {
                 "level": "warning"
               },
               "helpUri": "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/Referrer-Policy",
@@ -1839,7 +1889,7 @@
       "results": [
         {
           "ruleId": "csp-unsafe-inline",
-          "ruleIndex": 60,
+          "ruleIndex": 62,
           "level": "error",
           "message": {
             "text": "Content-Security-Policy: present but allows unsafe-inline in script-src"

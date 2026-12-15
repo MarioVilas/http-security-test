@@ -114,6 +114,7 @@ FINDING_SEVERITY = {
     "xxp-invalid": "error",
     "coep-no-isolation": "warning",
     "coop-missing": "warning",
+    "coop-partial-support": "note",
     "coop-unsafe-none": "warning",
     "corp-cross-origin": "warning",
     "corp-missing": "warning",
@@ -121,6 +122,10 @@ FINDING_SEVERITY = {
     "csd-unknown-type": "warning",
     "csp-http-source": "warning",
     "csp-nonce-weak": "warning",
+    # A nonce or hash some browser drops: absent rather than weak, so
+    # 'unsafe-inline' beside it is live there. A floor -- escalated to error
+    # when no parser can read the source at all (see csp._nonce_hash_fault).
+    "csp-invalid-nonce-hash": "warning",
     "csp-unknown-directive": "warning",
     "fp-empty": "warning",
     "fp-wildcard": "warning",
@@ -150,9 +155,12 @@ FINDING_SEVERITY = {
     "hsts-no-include-subdomains": "warning",
     "pp-empty": "warning",
     "pp-wildcard": "warning",
-    "rp-missing": "warning",
     "xcto-missing": "warning",
     "xfo-missing": "warning",
+    # Weaker than the browser default, so the one Referrer-Policy value worth
+    # rating: the full URL goes to other sites over HTTPS. A warning, not
+    # rp-unsafe-url's error, because it still withholds it on a downgrade.
+    "rp-no-referrer-when-downgrade": "warning",
     "coep-missing": "note",
     "coep-unsafe-none": "note",
     "csp-deprecated-directive": "note",
@@ -182,6 +190,11 @@ FINDING_SEVERITY = {
     "csp-ro-unenforced": "note",
     "ect-deprecated": "note",
     "pp-missing": "note",
+    # Absence is the browser default, strict-origin-when-cross-origin in all
+    # three engines (Chromium referrer_utils.cc, Firefox
+    # network.http.referer.defaultPolicy = 2, WebKit ReferrerPolicy.h), so it
+    # is a fact with no defect.
+    "rp-missing": "note",
     "xpcdp-deprecated": "note",
     "xpcdp-policy-file": "note",
     "xxp-deprecated": "note",
@@ -238,6 +251,7 @@ CODE_HEADER = {
     "csp-no-frame-ancestors": "Content-Security-Policy",
     "csp-no-object-src": "Content-Security-Policy",
     "csp-nonce-weak": "Content-Security-Policy",
+    "csp-invalid-nonce-hash": "Content-Security-Policy",
     "csp-plain-scheme": "Content-Security-Policy",
     "csp-report-to-undefined": "Content-Security-Policy",
     "csp-unknown-directive": "Content-Security-Policy",
@@ -259,6 +273,7 @@ CODE_HEADER = {
     "coep-ro-unenforced": "Cross-Origin-Embedder-Policy-Report-Only",
     # -- Cross-Origin-Opener-Policy
     "coop-missing": "Cross-Origin-Opener-Policy",
+    "coop-partial-support": "Cross-Origin-Opener-Policy",
     "coop-report-to-undefined": "Cross-Origin-Opener-Policy",
     "coop-unsafe-none": "Cross-Origin-Opener-Policy",
     # -- Cross-Origin-Opener-Policy-Report-Only
@@ -298,6 +313,7 @@ CODE_HEADER = {
     # -- Referrer-Policy
     "rp-invalid": "Referrer-Policy",
     "rp-missing": "Referrer-Policy",
+    "rp-no-referrer-when-downgrade": "Referrer-Policy",
     "rp-unsafe-url": "Referrer-Policy",
     # -- Report-To
     "rt-endpoint-undeliverable": "Report-To",
@@ -382,6 +398,7 @@ CODE_CONSEQUENCES = {
     "csp-no-frame-ancestors": ("clickjacking",),
     "csp-no-object-src": ("xss",),
     "csp-nonce-weak": ("xss",),
+    "csp-invalid-nonce-hash": ("xss",),
     "csp-plain-scheme": ("xss",),
     "csp-report-to-undefined": (),  # reporting: the operator loses a report
     "csp-ro-unenforced": (),  # report-only content decides nothing
@@ -414,6 +431,7 @@ CODE_CONSEQUENCES = {
     # -- Referrer-Policy
     "rp-invalid": ("data-disclosure",),
     "rp-missing": ("data-disclosure",),
+    "rp-no-referrer-when-downgrade": ("data-disclosure",),
     "rp-unsafe-url": ("data-disclosure",),
     # -- Access-Control-* : nine of eleven carry nothing, and that is the result.
     # Read the messages: these describe a response that FAILS CLOSED. "the
@@ -443,6 +461,7 @@ CODE_CONSEQUENCES = {
     "coep-unsafe-none": ("cross-origin-leak",),
     # -- Cross-Origin-Opener-Policy
     "coop-missing": ("cross-origin-leak",),
+    "coop-partial-support": ("cross-origin-leak",),
     "coop-report-to-undefined": (),
     "coop-ro-unenforced": (),
     "coop-unsafe-none": ("cross-origin-leak",),
@@ -599,6 +618,7 @@ def severity(code):
 ESCALATABLE = frozenset(
     [
         "cookie-domain-broad",
+        "csp-invalid-nonce-hash",
         "cookie-no-httponly",
         "cookie-no-samesite",
         "cookie-no-secure",

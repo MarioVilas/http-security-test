@@ -1,7 +1,12 @@
 # The CLI contract
 
 Design notes for the command-line tool. Agreed in session on 2026-08-21;
-**nothing here is implemented yet.**
+**nothing here is implemented yet.** *Since implemented, and amended
+2026-12-15 by the fetch group of `docs/designs/2026-12-15-observatory-ports.md`
+(plan `docs/superpowers/plans/2026-12-15-observatory-fetch-group.md`): what a
+redirect carries, a cookie jar, a `withheld` hop key and an error-status hint.
+Each change is marked "Amended 2026-12-15" where it lands; the text around it
+is the original agreement.*
 
 The library has deliberately had no CLI and never fetches anything. Neither of
 those facts changes. What changes is that a `cli` subpackage is added beside the
@@ -125,6 +130,14 @@ template-from-data split is an interface rather than an internal convention;
 today the only readers are `reporting.py` and the snapshot test. And it subsumes
 a `codes`/`list` verb, so that is one fewer name to reserve.
 
+*Amended 2026-12-15:* the sentence `explain` prints — the same one the text
+writer renders and SARIF carries as `message.text` — never names a browser
+(CLAUDE.md principle 9). It says "some browsers" or "not every browser"; the
+engine detail behind it lives in the catalog's comments and in CLAUDE.md,
+where it can be re-checked, not in a report that cannot be re-issued when an
+engine changes. `test_no_report_sentence_names_a_browser` pins it over every
+template and every rendered sentence.
+
 `explain` is terminal-only in v1. Reserved: machine output for it, because a
 dump of every code with its level and template is exactly the input SARIF's
 `rules[]` and `messageStrings` need, and that is the cheapest possible route to
@@ -171,6 +184,7 @@ stdin, one per line.
 | `-t, --timeout SECONDS`                | `15`                 | unchanged                                                                                                              |
 | `-k, --insecure`                       | off                  | unchanged                                                                                                              |
 | `--proxy URL`                          | —                    | **new**                                                                                                                |
+| `--send-headers-over-http`             | off                  | **new, amended 2026-12-15**; keep sending `-H` headers after a redirect from https to http — see *What a redirect carries*   |
 | `-n, --no-redirect`                    | off                  | unchanged                                                                                                              |
 | `--scope PATTERN`                      | derived from targets | **new**, repeatable; quote the wildcard                                                                                |
 | `--max-redirects N`                    | `10`                 | **new**; `_Chain` must also pin urllib's own `max_redirections` and `max_repeats` to it — see below                    |
@@ -318,6 +332,51 @@ carries the quotes in its example.
 A refused redirect is loud on stderr *and* recorded as a hop with `followed: false` and a `refused` reason. "The target tried to bounce us to
 `login.example.net`" is a fact worth keeping in an evidence file; a scope guard
 that silently stops is a mystery, and one that logs what it blocked is data.
+
+### What a redirect carries — amended 2026-12-15
+
+Scope says *where* a redirect may go. This says *what goes with it*, and before
+2026-12-15 the answer was "whatever urllib decides", which was wrong three ways.
+
+- **The method follows browsers, not urllib.** `_Chain` builds the next request
+  itself instead of calling urllib's `redirect_request()`. `live.redirect_method()`
+  is Fetch's HTTP-redirect fetch as all three engines implement it (Chromium
+  `ComputeMethodForRedirect()`, Firefox `ShouldRewriteRedirectToGET()`, WebKit
+  `shouldUseGet()`): a 303 turns everything but HEAD into GET, a 301 or 302
+  turns POST into GET, and everything else keeps its method — 307 and 308
+  always. urllib turned HEAD into GET (3.12) and refused to follow PUT or
+  DELETE at all, or anything but GET and HEAD on a 307 or 308. The request-body
+  headers (`Content-Type`, `-Encoding`, `-Language`, `-Location`, `-Length`)
+  are dropped only when the method changes, where urllib dropped two of them on
+  every redirect. urllib's `http_error_30x` still runs, so the ceilings below
+  still need pinning.
+- **`-H` headers are withheld from a hop that leaves https for http.** urllib
+  copied every header but two onto every redirect, and scope matches hostnames
+  only, so `-H 'Authorization: …'` rode a server-chosen downgrade in cleartext
+  — reproduced live against loopback TLS → plaintext. All `-H` headers go, not
+  a guessed subset of secrets, and they stay gone for the rest of the chain.
+  `User-Agent` is put back from `-A`. A target typed `http://` keeps them on its
+  first request: the user chose plaintext by name. **Host changes are not
+  covered**, though curl withholds `Authorization` on any and browsers strip it
+  cross-origin (WebKit on every redirect): the user declared the hosts, and the
+  apex → `www` redirect between them is the commonest there is.
+  `--send-headers-over-http` restores the old behaviour.
+- **One cookie jar per target**, so an application that sets a cookie and
+  redirects expecting it back is followed instead of looping or landing on an
+  error page whose headers then get analysed. The policy is
+  `DefaultCookiePolicy(strict_ns_domain=DomainStrictNonDomain)`, because the
+  stdlib default sends a host-only cookie to subdomains, which no browser does.
+  A `-H 'Cookie: …'` *seeds* the jar — host-only, path `/`, `Secure` on an https
+  target (not when `--send-headers-over-http` is given) — because left as a
+  header it switches the stdlib jar off. Pairs are kept and spelling is not
+  (`a=1;b=2` goes out as `a=1; b=2`); only a repeated name, which a jar cannot
+  hold, falls back to the header sent as given with no jar and one stderr line.
+  Intermediate hops' cookies are sent, never analysed, until `--all-hops`.
+- **The request record is what went out last.** The `request` block, the raw
+  request head and `source.method` are built from the request `_Chain` built
+  last (`_Chain.last`), not from the options — so after a downgrade they carry
+  no withheld header, after a 302 they say GET, and they carry the jar's
+  `Cookie`, which was sent.
 
 ### DECISION R-1 — sibling scoping — RESOLVED: `--scope`, no `sibling` mode
 
@@ -519,6 +578,14 @@ archived report lifts straight back out for a diff against a fresh `report()`
 with no unwrapping — which is the stated reason the `raw` blobs are carried at
 all.
 
+*Amended 2026-12-15:* and what grows *inside* `report` is the library's
+business, not `schema`'s. A finding's `data` gained two optional keys that
+day — `mitigations` on `cookie-no-secure`, `partial` and `delivered` on the two
+`-endpoint-undeliverable` codes — and `schema` stayed 1, because the wrapper
+versions the wrapper and `tool.version` versions the contents. A consumer
+reading `data` must tolerate a key it does not know; `data` always being
+present already asked that of it.
+
 **`source` carries a `kind` discriminator**, and that is the file-input seam
 appearing in the data. A HAR result reads `{"kind": "har", "file": "capture.har", "entry": 12, "url": ..., "status": 200}` — same slot, different
 facts, nothing restructured. This is why it is not called `exchange` or `http`.
@@ -530,6 +597,18 @@ module and nothing existing has to know.
 must see that a target was attempted and did not answer; two lists mean two
 loops and one of them eventually gets forgotten. `outcome` discriminates and
 `report`/`failure` are mutually exclusive.
+
+**A hop may carry `withheld`** — amended 2026-12-15. The count of `-H` headers
+dropped on an https → http redirect (a seeded cookie its `Secure` flag kept off
+counts as one), written only when non-zero, the way `refused` is written only
+when it applies. A count, never the names: the names alone can say whose
+credentials were in play. Additive, so `schema` stayed 1; SARIF carries it
+unchanged, since `properties.hops` is `source.hops` verbatim.
+
+```json
+{"from": "https://example.com/", "code": 302,
+ "to": "http://example.com/x", "followed": true, "withheld": 2}
+```
 
 **Results are ordered, and the order is part of the contract** — targets in the
 order given, and within a target, hop order. Same reasoning as *"the tables are
@@ -651,6 +730,13 @@ draws their own conclusion.
 `Retry-After` are *specified* as retry-later, so echoing that on stderr guesses
 nothing. That covers the honest half of the rate-limit case.
 
+*Amended 2026-12-15:* any other final status of 400 or above prints
+`<target>: HTTP <status> -- the headers analysed are this error response's,
+which may differ from the application's` on stderr (`commands._status_note()`).
+Still not a gate and still not a guess: the status is a fact, the analysis runs
+regardless, and the exit code is untouched. CLAUDE.md records why there is no
+status-code gate at all.
+
 ## The input seam
 
 No registry, no ABC, no entry points in v1. What is fixed now is **what crosses
@@ -674,6 +760,9 @@ Matching the analyser's style — `collections.namedtuple`, not dataclasses:
 Hop = namedtuple(
     "Hop", "origin code destination followed refused", defaults=(True, None)
 )
+# Amended 2026-12-15: now cli/outcome.py, with a sixth field --
+#   "origin code destination followed refused withheld", defaults=(True, None, 0)
+# and `Run` (which replaced `Exchange` here) gained `cookie_verbatim`.
 
 Exchange = namedtuple(
     "Exchange",
@@ -719,6 +808,10 @@ redirect chain, findings, then inventories unless `-q`. Four additions.
   document deliberately carries no scope. This section's own rule settles it:
   diagnostics go to stderr.
 - Refused hops print with their reason.
+- *Amended 2026-12-15:* a hop that withheld `-H` headers prints
+  `(withheld: N -H header(s))`, and stderr gets one line per such hop — the hop
+  and the count, never a name or value — plus one line when a `Cookie` header
+  had to go verbatim, and the 4xx/5xx hint above.
 - A run of more than one target ends with a summary: counts by level, and
   failures by kind. About ten lines, and it is the bulk-sweep affordance.
 - The missing-`hstspreload` note stays on stderr.
@@ -739,6 +832,15 @@ own `max_redirections` (10) and `max_repeats` (4), and that interaction lives in
 urllib's redirect bookkeeping rather than in our handler, so a unit test on
 `redirect_request()` cannot see it. Do not use a loopback server for anything
 else.
+
+*Amended 2026-12-15:* "anything else" now includes what a redirect carries.
+`_serve()` in `tests/test_cli_live.py` is a recording loopback server, because
+asserting that a header was **not** sent needs something that saw what was:
+the downgrade, the cookie jar, the redirect methods and the request record are
+tested through it. One of them runs over TLS, against `tests/loopback.pem`, a
+self-signed certificate for `127.0.0.1` checked in so no test needs `openssl`;
+clients fetch with `insecure=True`, so its expiry never matters. Still
+hermetic: loopback only, no DNS beyond `127.0.0.1`.
 
 - **`main(argv)` returns an int and does not call `sys.exit`** (argparse aside),
   so the whole CLI is testable in-process.

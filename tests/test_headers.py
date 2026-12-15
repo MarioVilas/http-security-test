@@ -25,7 +25,7 @@ from unittest import mock
 import pytest
 
 import http_security_test as headers
-from http_security_test import csp, hsts, message, policies, references, response
+from http_security_test import csp, hsts, isolation, message, policies, references, response
 from http_security_test.exchange import Exchange
 from http_security_test.message import Request, Response
 
@@ -159,6 +159,10 @@ def test_an_unknown_status_still_gets_the_seven_unconditional_ones():
 # Each case is (header, value, expected codes). analyze() looks at one header in
 # isolation, so these never involve suppression.
 
+# A policy that is clean on every coverage code, so a case built on it reports
+# only what its own extra directive adds.
+CLEAN_CSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
 ANALYZER_CASES = [
     # Content-Security-Policy
     ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'", []),
@@ -168,6 +172,37 @@ ANALYZER_CASES = [
     ("Content-Security-Policy", "img-src 'self'; base-uri 'none'; frame-ancestors 'none'", ["csp-no-default-src", "csp-no-object-src"]),
     ("Content-Security-Policy", "default-src *; base-uri 'none'; frame-ancestors 'none'", ["csp-wildcard"]),
     ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors *", ["csp-frame-ancestors-wildcard"]),
+    # A host-part of `*` is a wildcard however it is spelled: unschemed it is
+    # every host, schemed it is every host on that scheme (http and https only)
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src https://*", ["csp-plain-scheme"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src HTTPS://*", ["csp-plain-scheme"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; img-src *:*", ["csp-wildcard"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; img-src *:443", ["csp-wildcard"]),
+    ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri *", ["csp-wildcard"]),
+    ("Content-Security-Policy", "default-src *; frame-ancestors 'none'; base-uri *", ["csp-wildcard"]),
+    # a correct configuration (vercel.com), and a spelling that matches nothing
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src chrome-extension://*", []),
+    # Chromium reads a `*` host as matching a URL with no host at all (Blink
+    # HostMatches(source, "") for a non-standard URL), so this admits every
+    # data: script there; Firefox matches nothing. One engine open is enough.
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src data://*", ["csp-plain-scheme"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; img-src data://*", []),
+    ("Content-Security-Policy", CLEAN_CSP + "; img-src data://*", []),
+    # a path is a real restriction
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src https://*/static/", []),
+    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors https://*", ["csp-frame-ancestors-wildcard"]),
+    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors http://*:*", ["csp-frame-ancestors-wildcard", "csp-http-source"]),
+    # present and empty: allows nothing, wildcards nothing
+    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors", []),
+    # a nonce switches off 'unsafe-inline'; only 'strict-dynamic' switches off the allowlist
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src 'nonce-r4nd0mV4lue=' https:", ["csp-plain-scheme"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src 'sha256-AbC=' data:", ["csp-plain-scheme"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src 'nonce-r4nd0mV4lue=' 'strict-dynamic' https:", []),
+    # A nonce or hash a browser drops excuses nothing: 'unsafe-inline' stays
+    # live, and the source is reported -- as an error when no parser can read
+    # it at all, as a warning when it is readable but not the grammar
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src 'self' 'unsafe-inline' 'nonce-'", ["csp-unsafe-inline", "csp-invalid-nonce-hash"]),
+    ("Content-Security-Policy", CLEAN_CSP + "; script-src 'self' 'unsafe-inline' 'nonce-ab=cd'", ["csp-unsafe-inline", "csp-invalid-nonce-hash"]),
     # A nonce or a hash makes browsers ignore 'unsafe-inline' in the same list,
     # which is why strict-CSP guidance tells you to serve both
     ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-r4nd0mV4lue=' 'strict-dynamic' 'unsafe-inline' https:", []),
@@ -216,7 +251,7 @@ ANALYZER_CASES = [
     # a development entry that reached production
     ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 127.0.0.1:*", ["csp-ip-source"]),
     ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-abc'", ["csp-nonce-weak"]),
-    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-sh0rt!!'", ["csp-nonce-weak"]),
+    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-sh0rt!!'", ["csp-invalid-nonce-hash"]),  # outside base64: dropped, not weak
     # Strict-Transport-Security
     ("Strict-Transport-Security", "max-age=31536000; includeSubDomains", []),
     ("Strict-Transport-Security", "includeSubDomains", ["hsts-malformed"]),
@@ -245,6 +280,14 @@ ANALYZER_CASES = [
     ("Referrer-Policy", "no-referrer", []),
     ("Referrer-Policy", "strict-origin-when-cross-origin", []),
     ("Referrer-Policy", "unsafe-url", ["rp-unsafe-url"]),
+    # weaker than the browser default (strict-origin-when-cross-origin)
+    ("Referrer-Policy", "no-referrer-when-downgrade", ["rp-no-referrer-when-downgrade"]),
+    ("Referrer-Policy", "strict-origin-when-cross-origin, no-referrer-when-downgrade", ["rp-no-referrer-when-downgrade"]),
+    # a fallback list: the last recognised token is the one that applies
+    ("Referrer-Policy", "no-referrer-when-downgrade, strict-origin-when-cross-origin", []),
+    # an origin is not a URL
+    ("Referrer-Policy", "origin", []),
+    ("Referrer-Policy", "origin-when-cross-origin", []),
     ("Referrer-Policy", "nonsense", ["rp-invalid"]),
     # the list is a fallback chain: the last recognised token is the one that
     # applies, so an old spelling may lead and a modern policy follow
@@ -257,7 +300,11 @@ ANALYZER_CASES = [
     ("Permissions-Policy", "geolocation=(), camera=(self)", []),
     ("Permissions-Policy", 'camera=(self "https://example.com")', []),
     ("Permissions-Policy", "geolocation 'self'; camera 'none'", ["pp-legacy-syntax"]),
-    ("Permissions-Policy", "geolocation=(self), camera", ["pp-invalid"]),
+    # `camera` with no `=` is a Boolean member, which Blink's process_item()
+    # turns into an EMPTY allowlist (with a console warning): a valid header
+    # that disables camera, not a dropped one. Second review, Important 2.
+    ("Permissions-Policy", "geolocation=(self), camera", []),
+    ("Permissions-Policy", "geolocation=(self), camera=", ["pp-invalid"]),
     ("Permissions-Policy", "geolocation=*", ["pp-wildcard"]),
     ("Permissions-Policy", "fullscreen=(*)", ["pp-wildcard"]),
     ("Permissions-Policy", "", ["pp-empty"]),
@@ -266,7 +313,9 @@ ANALYZER_CASES = [
     ("Cross-Origin-Opener-Policy", "unsafe-none", ["coop-unsafe-none"]),
     # noopener-allow-popups severs the document's own opener while letting it
     # open popups that keep theirs -- protective, just not isolating
-    ("Cross-Origin-Opener-Policy", "noopener-allow-popups", []),
+    # ...but not every browser recognises it (BCD: Firefox false), and one that
+    # does not falls back to unsafe-none -- so it is reported, at note
+    ("Cross-Origin-Opener-Policy", "noopener-allow-popups", ["coop-partial-support"]),
     ("Cross-Origin-Embedder-Policy", "require-corp", []),
     ("Cross-Origin-Embedder-Policy", "nonsense", ["coep-invalid"]),
     ("Cross-Origin-Embedder-Policy", "unsafe-none", ["coep-unsafe-none"]),
@@ -564,6 +613,219 @@ def test_wildcard_frame_ancestors_suppresses_nothing():
     # frame-ancestors * permits exactly what its absence permits
     codes = framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors *"})
     assert codes == ["csp-frame-ancestors-wildcard", "xfo-missing"]
+
+
+def test_frame_ancestors_switches_off_an_allow_from_xfo():
+    # Both engines stop reading X-Frame-Options once an enforcing policy
+    # carries frame-ancestors, whatever its value -- * included.
+    codes = framing_codes(
+        {"content-security-policy": SAFE_CSP + "; frame-ancestors *", "x-frame-options": "ALLOW-FROM https://a.com"}
+    )
+    assert codes == ["csp-frame-ancestors-wildcard"]  # XFO is present, so xfo-missing cannot fire
+
+
+def test_frame_ancestors_switches_off_an_invalid_xfo():
+    codes = framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors 'none'", "x-frame-options": "ALLOWALL"})
+    assert codes == []
+
+
+def test_an_empty_frame_ancestors_still_switches_xfo_off():
+    codes = framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors", "x-frame-options": "ALLOWALL"})
+    assert codes == []
+
+
+def test_a_report_only_frame_ancestors_switches_nothing_off():
+    codes = framing_codes(
+        {
+            "content-security-policy": SAFE_CSP,
+            "content-security-policy-report-only": "frame-ancestors 'none'",
+            "x-frame-options": "ALLOW-FROM https://a.com",
+        }
+    )
+    assert "xfo-allow-from" in codes
+
+
+def test_the_wildcard_frame_ancestors_sentence_says_xfo_no_longer_helps():
+    sentence = headers.MESSAGES["csp-frame-ancestors-wildcard"]
+    assert "exactly as if the directive were absent" not in sentence
+    assert "X-Frame-Options" in sentence
+
+
+def test_an_absent_referrer_policy_is_the_browser_default():
+    # All three engines default to strict-origin-when-cross-origin, so absence
+    # is not a gap; a value weaker than that default is.
+    assert headers.FINDING_SEVERITY["rp-missing"] == "note"
+    assert headers.FINDING_SEVERITY["rp-no-referrer-when-downgrade"] == "warning"
+
+
+def test_referrer_sentences_do_not_claim_every_engine_leaks_every_request():
+    # One engine trims these policies on subresource requests (and in private
+    # browsing on navigation too), so the sentence must not say "every
+    # browser" -- and, by the wording rule, must not say which one either:
+    # test_no_report_sentence_names_a_browser covers that half.
+    for code in ("rp-unsafe-url", "rp-no-referrer-when-downgrade"):
+        assert "third-party" not in headers.MESSAGES[code]
+        assert "every browser" not in headers.MESSAGES[code]
+        assert "some browsers" in headers.MESSAGES[code]
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("*", "*"),
+        ("*:443", "*"),
+        ("*:*", "*"),
+        ("*:", None),  # an empty port: both engines drop the source
+        ("*:\u00b2", None),  # a non-ASCII digit is not a port
+        ("*/", "*"),  # a path of / restricts nothing
+        ("https://*/", "https"),
+        ("https://*:443/", "https"),
+        ("https://*", "https"),
+        ("HTTPS://*", "https"),
+        ("http://*:*", "http"),
+        ("https://*:8443", "https"),
+        ("chrome-extension://*", None),
+        ("data://*", None),
+        ("https://*/static/", None),
+        ("*/static/", None),
+        ("*.example.com", None),
+        ("https://*.example.com", None),
+        ("'self'", None),
+        ("https:", None),
+        ("'*'", None),
+    ],
+)
+def test_wildcard_host_spellings(source, expected):
+    assert csp._wildcard_host(source) == expected
+
+
+def test_https_wildcard_and_https_scheme_are_one_claim_across_policies():
+    findings = csp._analyze_csp_all([CLEAN_CSP + "; script-src https:", CLEAN_CSP + "; script-src https://*"])
+    assert [f.code for f in findings] == ["csp-plain-scheme"]
+    assert {entry["directive"] for entry in findings[0].data["schemes"]} == {"script-src"}
+
+
+@pytest.mark.parametrize("other", ["script-src https:", "script-src https://*"])
+def test_self_beside_either_spelling_reports_nothing(other):
+    assert csp._analyze_csp_all([CLEAN_CSP + "; " + other, CLEAN_CSP + "; script-src 'self'"]) == []
+
+
+def test_a_plain_scheme_entry_quotes_the_source_as_written():
+    (finding,) = csp._analyze_csp(CLEAN_CSP + "; script-src HTTPS://* https:")
+    assert finding.data["schemes"] == [
+        {"directive": "script-src", "scheme": "https:", "source": "HTTPS://*"},
+        {"directive": "script-src", "scheme": "https:", "source": "https:"},
+    ]
+    assert "HTTPS://* in script-src" in headers.describe(finding)
+
+
+def test_a_wildcard_frame_ancestors_names_its_sources():
+    (finding,) = csp._analyze_csp("default-src 'none'; base-uri 'none'; frame-ancestors 'self' https://*")
+    assert finding.data == {"sources": ["https://*"]}
+    assert "frame-ancestors to https://*" in headers.describe(finding)
+
+
+@pytest.mark.parametrize(
+    "policy,phrase",
+    [
+        ("default-src *; base-uri 'none'; frame-ancestors 'none'", "any origin"),
+        ("default-src 'none'; frame-ancestors 'none'; base-uri *", "<base>"),
+    ],
+)
+def test_the_wildcard_sentence_fits_the_directive(policy, phrase):
+    (finding,) = csp._analyze_csp(policy)
+    assert phrase in headers.describe(finding)
+
+
+def test_a_wildcard_base_uri_is_not_described_as_loading_content():
+    (finding,) = csp._analyze_csp("default-src 'none'; frame-ancestors 'none'; base-uri *")
+    assert "content from" not in headers.describe(finding)
+
+
+def test_a_scheme_wildcard_frame_ancestors_earns_no_xfo_suppression():
+    codes = framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors https://*"})
+    assert codes == ["csp-frame-ancestors-wildcard", "xfo-missing"]
+
+
+def test_a_specific_frame_ancestors_does_neither():
+    codes = framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors https://example.com"})
+    assert codes == []
+
+
+UNSAFE_INLINE = CLEAN_CSP + "; script-src 'self' 'unsafe-inline' "
+
+
+@pytest.mark.parametrize(
+    "source,fault",
+    [
+        ("'nonce-'", "empty"),
+        ("'nonce-ab!cd'", "character"),
+        ("'sha256-'", "empty"),
+        ("'sha256-ab!cd'", "character"),
+        ("'nonce-abc", "unterminated"),
+        ("'nonce-ab=cd'", "padding"),
+        ("'nonce-abc==='", "padding"),
+        ("'sha256-abcde'", "length"),
+        ("'sha256-ab+_'", "alphabet"),
+        ("'NONCE-r4nd0mV4lue='", None),
+        ("'SHA256-" + "A" * 43 + "='", None),
+        ("'sha256-" + "A" * 27 + "='", None),  # wrong length for sha256, decodable: not malformed
+        ("'nonce-ab+_cd'", None),  # a nonce is a token; mixing alphabets is fine
+        ("'self'", None),
+        ("'sha1-abc='", None),  # not a nonce or hash here; csp-invalid-keyword has it
+        ("nonce-abc", None),  # unquoted: a host source, csp-invalid-keyword has it
+    ],
+)
+def test_nonce_hash_faults(source, fault):
+    assert csp._nonce_hash_fault(source) == fault
+
+
+@pytest.mark.parametrize(
+    "source,level",
+    [
+        ("'nonce-'", "error"),
+        ("'nonce-ab!cd'", "error"),
+        ("'sha256-'", "error"),
+        ("'sha256-ab!cd'", "error"),
+        ("'nonce-abcdefgh", "error"),
+        ("'nonce-ab=cd'", "warning"),
+        ("'sha256-abcde'", "warning"),
+        ("'sha256-ab+_'", "warning"),
+    ],
+)
+def test_a_dropped_nonce_or_hash_leaves_unsafe_inline_live(source, level):
+    findings = {f.code: f for f in csp._analyze_csp(UNSAFE_INLINE + source)}
+    assert "csp-unsafe-inline" in findings
+    assert headers.level_of(findings["csp-invalid-nonce-hash"]) == level
+    assert "csp-nonce-weak" not in findings  # absent, not weak
+
+
+def test_an_invalid_nonce_hash_names_each_source_and_its_fault():
+    (finding,) = [
+        f for f in csp._analyze_csp(UNSAFE_INLINE + "'sha256-abcde' 'nonce-'") if f.code == "csp-invalid-nonce-hash"
+    ]
+    assert finding.data == {
+        "sources": [{"source": "'nonce-'", "fault": "empty"}, {"source": "'sha256-abcde'", "fault": "length"}]
+    }
+    assert finding.level == "error"  # one unreadable source is enough
+    assert "'nonce-' (empty)" in headers.describe(finding)
+
+
+def test_a_wrong_length_digest_still_excuses_unsafe_inline():
+    codes = [f.code for f in csp._analyze_csp(UNSAFE_INLINE + "'sha256-" + "A" * 27 + "='")]
+    assert "csp-unsafe-inline" not in codes
+    assert "csp-invalid-nonce-hash" not in codes
+
+
+def test_a_short_honoured_nonce_is_still_weak():
+    codes = [f.code for f in csp._analyze_csp(UNSAFE_INLINE + "'nonce-abc'")]
+    assert "csp-nonce-weak" in codes
+    assert "csp-invalid-nonce-hash" not in codes
+
+
+def test_an_invalid_nonce_hash_is_a_syntax_defect_of_any_policy():
+    findings = csp._analyze_csp_all([UNSAFE_INLINE + "'nonce-'", CLEAN_CSP + "; script-src 'self'"])
+    assert "csp-invalid-nonce-hash" in [f.code for f in findings]
 
 
 def test_neither_header_reports_the_missing_one():
@@ -1081,8 +1343,10 @@ def _emitted():
         COOP_REPORTS_NOWHERE,
         COEP_REPORTS_NOWHERE,
         UNDELIVERABLE_ENDPOINT,
+        PARTIAL_ENDPOINT,
         INVALID_ENDPOINTS,
         LEGACY_UNDELIVERABLE,
+        LEGACY_MIXED,
         LEGACY_INVALID,
         {"x-frame-options": ["DENY", "SAMEORIGIN"]},
     ):
@@ -1102,10 +1366,16 @@ def _emitted():
 # Cookie findings cannot go in ANALYZER_CASES: _analyze_header takes a value,
 # and cookie rules need the request scheme and host as well.
 COOKIE_CASES = [
+    # covered by this response's HSTS: cookie-no-secure drops to a note and says why
+    ({"Set-Cookie": ["sid=x"], "Strict-Transport-Security": "max-age=31536000"}, "https://example.com/"),
     ({"Set-Cookie": ["a=b; SameSite=None"]}, "https://example.com/"),
     ({"Set-Cookie": ["a=b; Secure"]}, "http://example.com/"),
     ({"Set-Cookie": ["__Secure-sid=x"]}, "https://example.com/"),
     ({"Set-Cookie": ["=__Host-sid=x"]}, "https://example.com/"),
+    # a nameless cookie the browser keeps: the hidden-prefix one above is
+    # refused and earns no tier-2 sentence, so this pins "a nameless cookie"
+    # as the subject of one
+    ({"Set-Cookie": ["=plain"]}, "https://example.com/"),
     ({"Set-Cookie": ["a=b\x00c"]}, "https://example.com/"),
     ({"Set-Cookie": ["a=" + "x" * 4096]}, "https://example.com/"),
     ({"Set-Cookie": ["a=b; SameSite=Strictt; Secure"]}, "https://example.com/"),
@@ -1512,7 +1782,7 @@ def test_severity_values_match_the_documented_policy():
     # The completeness tests above check only which codes are rated. These
     # anchor what they are rated, so a flipped value cannot land silently.
     counts = collections.Counter(headers.FINDING_SEVERITY.values())
-    assert counts == {"error": 48, "warning": 26, "note": 45}
+    assert counts == {"error": 48, "warning": 27, "note": 47}
     # An explicitly-defaulted header is rated exactly as its absence is, so
     # neither spelling of the same posture reads better than the other
     assert (
@@ -1779,9 +2049,24 @@ def test_a_standalone_feature_policy_is_judged_on_its_contents():
     assert fp_codes(STANDALONE) == ["fp-deprecated", "fp-wildcard"]
 
 
-def test_its_contents_are_not_judged_once_the_successor_is_present():
-    # Chromium has the modern header, so what the old one permits decides nothing
+def test_a_feature_the_successor_also_sets_is_not_judged_on_the_old_header():
+    # Chromium's PermissionsPolicyParser::ParseHeader keeps the Permissions-
+    # Policy declaration for a feature both headers set, so the old one's
+    # wildcard decides nothing for it
     assert "fp-wildcard" not in fp_codes(BOTH)
+
+
+def test_a_feature_only_the_old_header_sets_is_still_live_in_the_merge():
+    # ...but it appends every Feature-Policy declaration the new header does
+    # not name, so a wildcard there is the policy that applies
+    present = dict(STANDALONE, **{"permissions-policy": "camera=()"})
+    assert "fp-wildcard" in fp_codes(present)
+
+
+def test_a_feature_policy_wildcard_is_narrowed_to_the_features_the_merge_keeps():
+    present = {"feature-policy": "geolocation *; camera *", "permissions-policy": "geolocation=()"}
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "fp-wildcard"]
+    assert finding.data == {"features": ["camera"]}
 
 
 def test_two_policies_that_disagree_are_reported():
@@ -2072,9 +2357,13 @@ CSP_REPORTS_NOWHERE = {
 COOP_REPORTS_NOWHERE = {"cross-origin-opener-policy": 'same-origin; report-to="coop-ep"'}
 COEP_REPORTS_NOWHERE = {"cross-origin-embedder-policy": 'require-corp; report-to="coep-ep"'}
 UNDELIVERABLE_ENDPOINT = {"reporting-endpoints": 'csp-ep="http://example.test/r"'}
+# one some browsers deliver to and one none does, in one header: both wordings
+PARTIAL_ENDPOINT = {"reporting-endpoints": 'dev="http://localhost:9000/r", rel="reports", off="http://example.test/r"'}
 DEFINED_ENDPOINT = {"reporting-endpoints": 'csp-ep="https://example.test/r"'}
 INVALID_ENDPOINTS = {"reporting-endpoints": 'CSP-EP="https://example.test/r"'}
 LEGACY_UNDELIVERABLE = {"report-to": '{"group":"g","endpoints":[{"url":"http://example.test/r"}]}'}
+# a dead endpoint beside a live one: the group is still delivered to
+LEGACY_MIXED = {"report-to": '{"group":"g","endpoints":[{"url":"https://example.test/r"},{"url":"http://example.test/r"}]}'}
 LEGACY_DEFINED = {"report-to": '{"group":"g","endpoints":[{"url":"https://example.test/r"}]}'}
 LEGACY_INVALID = {"report-to": "not json at all"}
 
@@ -2179,7 +2468,8 @@ def test_an_endpoint_the_browser_discards_is_the_defining_headers_defect():
 def test_the_undeliverable_endpoint_is_named():
     present = {"reporting-endpoints": 'a="http://example.test/r", b="https://example.test/r"'}
     finding, = [f for f in headers.analyze(_ex(present)) if f.code == "re-endpoint-undeliverable"]
-    assert finding.data == {"endpoints": ["a"]}
+    assert finding.data == {"endpoints": ["a"], "partial": [], "delivered": []}
+    assert "any browser" in headers.describe(finding)
 
 
 def test_an_undeliverable_endpoint_nothing_references_is_still_reported():
@@ -2189,12 +2479,98 @@ def test_an_undeliverable_endpoint_nothing_references_is_still_reported():
     ]
 
 
-def test_a_loopback_endpoint_is_left_alone():
-    # the engines disagree here -- Firefox delivers to it, Chromium does not --
-    # so it is not a defect we can assert
+def test_a_loopback_endpoint_is_one_some_browsers_drop():
+    # The engines disagree -- Firefox delivers to it, Chromium does not -- and
+    # this used to be left alone for that reason. Principle 8: a suppression
+    # needs every browser, so the disagreement is the finding, at note. The
+    # group stays defined, because some browser does define it.
     present = dict(CSP_REPORTS_NOWHERE, **{"reporting-endpoints": 'csp-ep="http://localhost:9000/r"'})
-    assert endpoint_codes(present) == []
+    assert endpoint_codes(present) == ["re-endpoint-undeliverable"]
     assert group_codes(present) == []
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "re-endpoint-undeliverable"]
+    assert finding.data == {"endpoints": ["csp-ep"], "partial": ["csp-ep"], "delivered": []}
+    sentence = headers.describe(finding)
+    assert "not every browser" in sentence and "in some browsers" in sentence
+
+
+def test_a_report_to_loopback_endpoint_is_one_some_browsers_drop():
+    present = {"report-to": '{"group": "g", "max_age": 86400, "endpoints": [{"url": "http://127.0.0.1/r"}]}'}
+    assert endpoint_codes(present) == ["rt-endpoint-undeliverable"]
+
+
+def test_a_group_s_reach_is_its_best_endpoint_s():
+    # Chromium's ProcessEndpointGroup skips a bad endpoint and drops the group
+    # only when none is left; Firefox's Report-To loop `continue`s past one.
+    # A group is delivered to if ANY endpoint is, so the loopback endpoint
+    # carries this group to `some` whatever its sibling is. Second review,
+    # Important 3 -- the first version took the worst endpoint and pinned it.
+    present = {
+        "report-to": '{"group": "g", "max_age": 86400, "endpoints": [{"url": "http://localhost/r"}, {"url": "http://example.test/r"}]}'
+    }
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "rt-endpoint-undeliverable"]
+    assert finding.data == {"endpoints": ["g"], "partial": ["g"], "delivered": []}
+
+
+def test_a_dead_endpoint_beside_a_live_one_does_not_discard_the_group():
+    present = {
+        "report-to": '{"group": "g", "max_age": 86400, "endpoints": [{"url": "https://ok.example/r"}, {"url": "http://legacy.example/r"}]}'
+    }
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "rt-endpoint-undeliverable"]
+    assert finding.data == {"endpoints": ["g"], "partial": [], "delivered": ["g"]}
+    sentence = headers.describe(finding)
+    assert "discarded" not in sentence
+    assert "still arrive" in sentence
+
+
+def test_a_mixed_sentence_qualifies_each_group_separately():
+    # one group nothing reaches, one some browsers reach: "discarded" must not
+    # be said of the second without "in some browsers"
+    present = {"reporting-endpoints": 'off="http://example.test/r", dev="http://localhost/r"'}
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "re-endpoint-undeliverable"]
+    sentence = headers.describe(finding)
+    assert "behind off is not a URL any browser delivers reports to, so anything reporting to that group is discarded" in sentence
+    assert "behind dev is one not every browser delivers reports to, so in some browsers anything reporting to that group is discarded" in sentence
+
+
+def test_report_to_resolves_no_relative_url_in_every_browser():
+    # Firefox's ParseReportToHeader calls NS_NewURI with no base, so a path
+    # fails there; Chromium resolves exactly one leading slash. A path is
+    # Chromium-only under Report-To, and anything else relative is dropped by
+    # both.
+    assert response._delivery("/r", relative_resolves=False) == "some"
+    assert response._delivery("r", relative_resolves=False) == "nowhere"
+    assert response._delivery("//cdn.example/r", relative_resolves=False) == "nowhere"
+    assert response._delivery("https://example.test/r", relative_resolves=False) == "everywhere"
+    path = {"report-to": '{"group": "g", "max_age": 86400, "endpoints": [{"url": "/r"}]}'}
+    (finding,) = [f for f in headers.analyze(_ex(path)) if f.code == "rt-endpoint-undeliverable"]
+    assert finding.data == {"endpoints": ["g"], "partial": ["g"], "delivered": []}
+    bare = {"report-to": '{"group": "g", "max_age": 86400, "endpoints": [{"url": "r"}]}'}
+    (finding,) = [f for f in headers.analyze(_ex(bare)) if f.code == "rt-endpoint-undeliverable"]
+    assert finding.data == {"endpoints": ["g"], "partial": [], "delivered": []}
+    # ...and Reporting-Endpoints still resolves a path everywhere
+    assert endpoint_codes(dict(CSP_REPORTS_NOWHERE, **{"reporting-endpoints": 'csp-ep="/reports"'})) == []
+
+
+@pytest.mark.parametrize(
+    "url,reach",
+    [
+        ("https://example.test/r", "everywhere"),
+        ("wss://example.test/r", "everywhere"),
+        ("/reports", "everywhere"),  # a path: both engines resolve it against the origin
+        ("reports", "some"),  # Chromium resolves only a path with one leading slash
+        ("//cdn.example/r", "some"),
+        ("http://localhost:9000/r", "some"),  # trustworthy in Firefox, not cryptographic in Chromium
+        ("http://[::1]:9000/r", "some"),
+        ("http://127.0.0.2/r", "some"),
+        ("ws://localhost/r", "some"),
+        ("http://example.test/r", "nowhere"),
+        ("ws://example.test/r", "nowhere"),
+        ("mailto:reports@example.test", "nowhere"),  # absolute, with a scheme nothing delivers to
+        ("localhost:9000/r", "nowhere"),  # a URL whose scheme is `localhost`, in both engines
+    ],
+)
+def test_where_a_reporting_endpoint_is_delivered_to(url, reach):
+    assert response._delivery(url) == reach
 
 
 # -- the whole header is void on a plaintext response -------------------------
@@ -2513,10 +2889,11 @@ def test_the_cors_inventory_does_not_judge_what_it_lists():
     assert inventory["security"]["Access-Control-Allow-Origin"] == "*"
 
 
-def test_the_whole_loopback_range_is_left_alone():
+def test_the_whole_loopback_range_keeps_its_group_defined():
     # potentially trustworthy is 127.0.0.0/8, not just 127.0.0.1
     present = dict(CSP_REPORTS_NOWHERE, **{"reporting-endpoints": 'csp-ep="http://127.0.0.2/r"'})
     assert group_codes(present) == []
+    assert endpoint_codes(present) == ["re-endpoint-undeliverable"]
 
 
 @pytest.mark.parametrize("host", [
@@ -2544,10 +2921,11 @@ def test_a_non_loopback_host_is_not_trustworthy(host):
     assert not response._is_loopback(host)
 
 
-def test_a_bracketed_ipv6_loopback_endpoint_is_left_alone():
+def test_a_bracketed_ipv6_loopback_endpoint_keeps_its_group_defined():
     # the port comes off after the closing bracket, not at the first colon
     present = dict(CSP_REPORTS_NOWHERE, **{"reporting-endpoints": 'csp-ep="http://[::1]:9000/r"'})
     assert group_codes(present) == []
+    assert endpoint_codes(present) == ["re-endpoint-undeliverable"]
 
 
 def test_the_ipv6_loopback_is_trustworthy_without_its_brackets():
@@ -2562,10 +2940,19 @@ def test_the_ipv6_loopback_is_trustworthy_without_its_brackets():
     assert not [code for code in codes if code.startswith("cookie-")]
 
 
-def test_a_relative_endpoint_is_left_alone():
-    # both engines resolve it against the document's own origin
+def test_a_path_endpoint_is_delivered_to_everywhere():
+    # both engines resolve a path with one leading slash against the origin
     present = dict(CSP_REPORTS_NOWHERE, **{"reporting-endpoints": 'csp-ep="/reports"'})
     assert group_codes(present) == []
+    assert endpoint_codes(present) == []
+
+
+def test_a_relative_endpoint_without_a_leading_slash_is_one_some_browsers_drop():
+    # Firefox resolves it against the document; Chromium's IsAbsolutePath()
+    # wants exactly one leading slash and drops the rest as not a URL
+    present = dict(CSP_REPORTS_NOWHERE, **{"reporting-endpoints": 'csp-ep="reports"'})
+    assert group_codes(present) == []
+    assert endpoint_codes(present) == ["re-endpoint-undeliverable"]
 
 
 def test_a_comma_inside_a_quoted_url_does_not_invent_a_group():
@@ -2964,3 +3351,423 @@ def test_a_header_repeated_with_one_value_is_not_ambiguous():
     present = {"x-frame-options": ["DENY", "DENY"],
                "content-security-policy": "default-src 'none'; base-uri 'none'"}
     assert "csp-no-frame-ancestors" not in framing_verdict(present)
+
+
+# ---------------------------------------------------------------------------
+# HSTS that covers a cookie de-escalates cookie-no-secure
+# ---------------------------------------------------------------------------
+
+HSTS = "max-age=31536000"
+HSTS_SUB = HSTS + "; includeSubDomains"
+
+
+def _no_secure(present, url="https://example.com/", preload=None):
+    """cookie-no-secure findings, against the preload list given -- None is the
+    package being absent. Never the real one: hstspreload may be installed, and
+    a test that passes because example.com happens not to be preloaded passes
+    by luck."""
+    with mock.patch.object(hsts, "hstspreload", preload):
+        return [f for f in headers.analyze(_ex(present, url=url)) if f.code == "cookie-no-secure"]
+
+
+def _is_mitigated(finding):
+    return headers.level_of(finding) == "note" and finding.data.get("mitigations") == ["hsts"]
+
+
+@pytest.mark.parametrize(
+    "cookie,hsts_value,mitigated",
+    [
+        ("sid=x", HSTS, True),  # host-only: a browser holding it got the policy with it
+        ("sid=x", HSTS_SUB, True),
+        ("sid=x; Domain=example.com", HSTS, False),  # sent to siblings this policy does not cover
+        ("sid=x; Domain=example.com", HSTS_SUB, True),  # the response came from D itself
+        ("sid=x; Domain=.Example.COM", HSTS_SUB, True),  # normalised
+        ("sid=x", "max-age=600", False),  # a short max-age covers nothing
+        ("sid=x", "max-age=0", False),
+        ("sid=x", "max-age=abc", False),
+    ],
+)
+def test_hsts_coverage_cells(cookie, hsts_value, mitigated):
+    (finding,) = _no_secure({"Set-Cookie": [cookie], "Strict-Transport-Security": hsts_value})
+    assert _is_mitigated(finding) is mitigated
+    if not mitigated:
+        assert headers.level_of(finding) == "warning"
+        assert "mitigations" not in finding.data
+
+
+def test_a_parent_domain_is_covered_only_by_preload():
+    present = {"Set-Cookie": ["sid=x; Domain=example.com"], "Strict-Transport-Security": HSTS_SUB}
+    url = "https://www.example.com/"
+    (finding,) = _no_secure(present, url)
+    assert not _is_mitigated(finding)
+    (finding,) = _no_secure(present, url, FakePreloadList(response.PRELOAD_PROBE_LABEL + ".example.com"))
+    assert _is_mitigated(finding)
+    (finding,) = _no_secure(present, url, FakePreloadList("example.com"))  # preloaded without its subtree
+    assert not _is_mitigated(finding)
+
+
+def test_a_non_ascii_domain_is_asked_about_in_its_ascii_form():
+    present = {"Set-Cookie": ["sid=x; Domain=bücher.example"], "Strict-Transport-Security": HSTS_SUB}
+    covering = FakePreloadList(response.PRELOAD_PROBE_LABEL + ".xn--bcher-kva.example")
+    (finding,) = _no_secure(present, "https://www.bücher.example/", covering)
+    assert _is_mitigated(finding)
+
+
+def test_a_domain_that_will_not_encode_is_not_covered():
+    with mock.patch.object(hsts, "hstspreload", FakePreloadList()):
+        assert response._hsts_covers({"strict-transport-security": [HSTS_SUB]}, True, "www.example", "a..example") is False
+
+
+@pytest.mark.parametrize("url", ["https://192.0.2.1/", "https://[2001:db8::1]/"])
+def test_an_ip_host_is_never_covered(url):
+    (finding,) = _no_secure({"Set-Cookie": ["sid=x"], "Strict-Transport-Security": HSTS}, url)
+    assert not _is_mitigated(finding)
+
+
+def test_plaintext_is_never_covered():
+    (finding,) = _no_secure({"Set-Cookie": ["sid=x"], "Strict-Transport-Security": HSTS}, "http://example.com/")
+    assert not _is_mitigated(finding)
+
+
+def test_a_misspelt_secure_stays_an_error():
+    (finding,) = _no_secure({"Set-Cookie": ["sid=x; Secrue"], "Strict-Transport-Security": HSTS})
+    assert headers.level_of(finding) == "error"
+    assert "mitigations" not in finding.data
+
+
+def test_a_name_with_one_uncovered_cookie_is_not_mitigated():
+    present = {"Set-Cookie": ["sid=x", "sid=y; Domain=example.com"], "Strict-Transport-Security": HSTS}
+    assert not any(_is_mitigated(f) for f in _no_secure(present))
+
+
+def test_repeated_disagreeing_hsts_covers_nothing():
+    present = {"Set-Cookie": ["sid=x"], "Strict-Transport-Security": [HSTS, "max-age=63072000"]}
+    (finding,) = _no_secure(present)
+    assert not _is_mitigated(finding)
+
+
+def test_a_mitigated_cookie_does_not_claim_plaintext_exposure():
+    (finding,) = _no_secure({"Set-Cookie": ["sid=x"], "Strict-Transport-Security": HSTS})
+    sentence = headers.describe(finding)
+    assert "will send it over plaintext" not in sentence
+    assert "Strict-Transport-Security" in sentence
+
+
+# ---------------------------------------------------------------------------
+# Fixes from the whole-branch review, 2026-12-15
+# ---------------------------------------------------------------------------
+
+
+def test_an_empty_frame_ancestors_restricts_framing_without_xfo():
+    # Both engines read an empty source list as 'none': nothing may frame it.
+    assert framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors"}) == []
+
+
+@pytest.mark.parametrize("order", [0, 1])
+def test_invalid_nonce_hashes_merge_across_policies_whatever_the_order(order):
+    policies = [CLEAN_CSP + "; script-src 'sha256-abcde'", CLEAN_CSP + "; script-src 'nonce-'"]
+    if order:
+        policies.reverse()
+    (finding,) = [f for f in csp._analyze_csp_all(policies) if f.code == "csp-invalid-nonce-hash"]
+    assert finding.level == "error"
+    assert finding.data == {
+        "sources": [{"source": "'nonce-'", "fault": "empty"}, {"source": "'sha256-abcde'", "fault": "length"}]
+    }
+
+
+# Engine names, in the spellings a sentence would use. Deliberately broad:
+# a false positive here costs one word in a comment, a miss costs a sentence
+# that goes stale the day an engine changes its mind.
+ENGINE_NAMES = ("Chrome", "Chromium", "Blink", "Firefox", "Gecko", "Safari", "WebKit", "Edge")
+
+
+def test_no_report_sentence_names_a_browser():
+    """The human's rule, 2026-12-15: a sentence says "some browsers" or "not
+    all browsers", never which. Engine specifics change and the report cannot
+    be re-issued when they do; they live in comments and CLAUDE.md instead."""
+    offenders = []
+    for code, template in headers.MESSAGES.items():
+        if any(name in template for name in ENGINE_NAMES):
+            offenders.append((code, template))
+    for slug, consequence in headers.CONSEQUENCES.items():
+        for text in (consequence.name, consequence.text):
+            if any(name in text for name in ENGINE_NAMES):
+                offenders.append((slug, text))
+    for line in _rendered().splitlines():
+        # code, header, sentence -- the header column is allowed to be
+        # X-WebKit-CSP; only the sentence is the report's own prose.
+        sentence = line.split("\t", 2)[2]
+        if any(name in sentence for name in ENGINE_NAMES):
+            offenders.append(line)
+    assert offenders == []
+
+
+# ---------------------------------------------------------------------------
+# The deferred minors, fixed 2026-12-15
+# ---------------------------------------------------------------------------
+
+
+def test_a_plain_scheme_claim_carries_entries_from_every_policy_it_survives_in():
+    # Each policy is silent about the other's directive, so both claims survive;
+    # the second policy's entry used to vanish because only the first's data
+    # was kept.
+    findings = csp._analyze_csp_all(["object-src https:", "script-src data:"])
+    (finding,) = [f for f in findings if f.code == "csp-plain-scheme"]
+    assert finding.data["schemes"] == [
+        {"directive": "object-src", "scheme": "https:", "source": "https:"},
+        {"directive": "script-src", "scheme": "data:", "source": "data:"},
+    ]
+
+
+def test_a_frame_ancestors_wildcard_names_every_policy_s_sources():
+    policies = ["default-src 'self'; frame-ancestors *", "default-src 'self'; frame-ancestors https://*"]
+    (finding,) = [f for f in csp._analyze_csp_all(policies) if f.code == "csp-frame-ancestors-wildcard"]
+    assert finding.data == {"sources": ["*", "https://*"]}
+
+
+@pytest.mark.parametrize("order", [0, 1])
+def test_a_syntax_finding_names_what_every_policy_got_wrong(order):
+    policies = [CLEAN_CSP + "; img-src http://a.example", CLEAN_CSP + "; img-src http://b.example"]
+    if order:
+        policies.reverse()
+    (finding,) = [f for f in csp._analyze_csp_all(policies) if f.code == "csp-http-source"]
+    assert finding.data == {"sources": ["http://a.example", "http://b.example"]}
+
+
+@pytest.mark.parametrize("cookie", ["sid=x; Domain=", "sid=x; Domain= "])
+def test_an_empty_domain_is_a_host_only_cookie(cookie):
+    # rfc6265bis: an empty domain-attribute makes the cookie host-only.
+    # Chromium's GetCookieDomainWithString() makes an empty one a host cookie.
+    (finding,) = _no_secure({"Set-Cookie": [cookie], "Strict-Transport-Security": HSTS})
+    assert _is_mitigated(finding)
+
+
+def test_a_dot_only_domain_is_refused_not_host_only():
+    # Firefox's CookieParser keeps a lone dot ("not if it's otherwise an empty
+    # host") and Chromium canonicalises it to no registrable domain: both
+    # refuse the cookie, so it earns the mismatch and nothing about Secure.
+    present = {"Set-Cookie": ["sid=x; Domain=."], "Strict-Transport-Security": HSTS}
+    assert _no_secure(present) == []
+    codes = [f.code for f in headers.analyze(_ex(present, url="https://example.com/"))]
+    assert "cookie-domain-mismatch" in codes
+
+
+@pytest.mark.parametrize("cookie", ["__Secure-sid=x", "__Host-sid=x; Path=/", "__secure-sid=x", "__Secure-sid=x; Secrue"])
+@pytest.mark.parametrize("hsts_value", [None, HSTS])
+def test_a_prefixed_cookie_without_secure_is_reported_once_as_a_prefix_violation(cookie, hsts_value):
+    # The browser refuses the cookie outright, so neither "will send it over
+    # plaintext" nor "only HSTS keeps it off plaintext" describes anything:
+    # cookie-prefix-violated is the one fact, and it names Secure as unmet.
+    # A misspelt Secure is still named, by cookie-unknown-attribute.
+    present = {"Set-Cookie": [cookie]}
+    if hsts_value:
+        present["Strict-Transport-Security"] = hsts_value
+    assert _no_secure(present) == []
+    findings = headers.analyze(_ex(present, url="https://example.com/"))
+    (violated,) = [f for f in findings if f.code == "cookie-prefix-violated"]
+    assert "secure" in violated.data["unmet"]
+
+
+# ---------------------------------------------------------------------------
+# Principle 8 applied to the other suppressions, 2026-12-15
+# ---------------------------------------------------------------------------
+
+
+def test_noopener_allow_popups_is_reported_as_partial_support():
+    (finding,) = response._analyze_header("Cross-Origin-Opener-Policy", "noopener-allow-popups")
+    assert finding.code == "coop-partial-support"
+    assert headers.level_of(finding) == "note"
+    assert finding.data == {"value": "noopener-allow-popups"}
+    assert "not every browser" in headers.describe(finding)
+
+
+def test_noopener_allow_popups_still_does_not_seek_isolation():
+    assert not isolation._seeks_isolation({"cross-origin-opener-policy": ["noopener-allow-popups"]})
+
+
+def test_a_data_scheme_wildcard_is_a_plain_scheme_claim_on_the_scheme():
+    (finding,) = csp._analyze_csp(CLEAN_CSP + "; script-src data://*")
+    assert finding.data["schemes"] == [{"directive": "script-src", "scheme": "data:", "source": "data://*"}]
+
+
+def test_a_data_scheme_wildcard_is_not_a_framing_wildcard():
+    # a data: document cannot be a top-level ancestor, so this restricts framing
+    # the same as any named host would
+    assert csp._wildcard_host("data://*") is None
+    assert framing_codes({"content-security-policy": SAFE_CSP + "; frame-ancestors data://*"}) == []
+
+
+@pytest.mark.parametrize(
+    "source,scheme",
+    [
+        ("data://*", "data:"),
+        ("DATA://*/", "data:"),
+        ("data://*:*", "data:"),  # a port wildcard matches any port, none included
+        ("data://*:443", None),  # no default port for data: in Chromium's SourceAllowPort, so nothing matches
+        ("https://*:8443", "https:"),  # http-family keeps a numeric port: every host on that port
+        ("https://*", "https:"),
+        ("chrome-extension://*", None),
+        ("*", None),
+        ("'self'", None),
+    ],
+)
+def test_which_star_hosts_are_scheme_wildcards(source, scheme):
+    assert csp._scheme_wildcard(source) == scheme
+
+
+
+# ---------------------------------------------------------------------------
+# Second review, Important 2: a Permissions-Policy header the browser drops
+# ---------------------------------------------------------------------------
+# Blink parses the header with net::structured_headers::ParseDictionary and
+# returns {} on any error (permissions_policy_parser.cc, ParsePermissionsPolicyToIR),
+# so "is this a structured field dictionary" is the one question that decides
+# whether the header exists at all -- for pp-invalid, for narrowing fp-wildcard
+# and for fp-conflicts alike.
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",  # an empty dictionary is a dictionary
+        "geolocation=()",
+        'geolocation=(self "https://a.example")',
+        "camera=*",
+        "fullscreen=self",
+        "a=(), b=()",
+        "a=() , b=()",  # OWS around the comma
+        "usb=(); report-to=x",  # a parameter on the inner list
+        "geolocation=(), bogus",  # a Boolean member
+        "geolocation=(self), camera",
+        'a=1, b=-1.5, c=?1, d=:AAE=:, e="str\\\\ing \\"q\\""',  # every bare item type
+    ],
+)
+def test_structured_field_dictionaries_that_parse(value):
+    assert policies._is_sf_dictionary(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "geolocation=('self')",  # ' is not a bare item start
+        "geolocation=(); camera=()",  # `()` is not a parameter value
+        "payment='self'",
+        "geolocation 'self'; vibrate 'none'",  # the Feature-Policy spelling
+        "Geolocation=()",  # keys are lower-case
+        "geolocation=(self,)",
+        "geolocation=(self",
+        "camera=",
+        "=()",
+        "a=(), ",  # trailing comma
+        "a=() b=()",  # missing comma
+        '"unterminated',
+        "a=(self) x",
+        "a=1234567890123456",  # 16 digits
+        "a=1.2345",  # 4 fractional digits
+        "a=:not base64!:",
+        "a=?2",
+        'a="caf\u00e9"',  # a string is ASCII 0x20-0x7E
+    ],
+)
+def test_structured_field_dictionaries_that_do_not_parse(value):
+    assert not policies._is_sf_dictionary(value)
+
+
+@pytest.mark.parametrize(
+    "value,code",
+    [
+        ("geolocation=('self')", "pp-legacy-syntax"),
+        ("geolocation=(); camera=()", "pp-legacy-syntax"),
+        ("geolocation=(self,)", "pp-invalid"),
+        ("camera=", "pp-invalid"),
+    ],
+)
+def test_a_header_blink_drops_is_reported_as_dropped(value, code):
+    assert [f.code for f in policies._analyze_pp(value)] == [code]
+
+
+def test_a_boolean_member_is_a_valid_header_not_a_dropped_one():
+    # was pp-invalid: "browsers ignore the whole header", which Blink does not
+    assert policies._analyze_pp("geolocation=(), bogus") == []
+
+
+@pytest.mark.parametrize(
+    "pp,features",
+    [
+        ("geolocation=('self')", ["camera", "geolocation"]),  # dropped: nothing overrides either wildcard
+        ("geolocation=(); camera=()", ["camera", "geolocation"]),  # dropped: both wildcards live
+        ("geolocation=()", ["camera"]),  # kept: geolocation overridden, camera appended
+    ],
+)
+def test_fp_wildcard_is_narrowed_only_by_a_header_the_browser_keeps(pp, features):
+    present = {"feature-policy": "geolocation *; camera *", "permissions-policy": pp}
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "fp-wildcard"]
+    assert finding.data == {"features": features}
+
+
+def test_a_dropped_permissions_policy_conflicts_with_nothing():
+    # one source of truth once the browser has dropped the other
+    present = {"feature-policy": "geolocation *", "permissions-policy": "geolocation=('self')"}
+    codes = [f.code for f in headers.analyze(_ex(present))]
+    assert "fp-conflicts" not in codes
+    assert "pp-legacy-syntax" in codes
+
+
+
+# ---------------------------------------------------------------------------
+# Second review, the deferred minors, fixed by request
+# ---------------------------------------------------------------------------
+
+
+def test_a_refused_namesake_does_not_block_mitigation_of_the_stored_cookie():
+    # `sid=x; Domain=evil.example` is refused (domain mismatch) and exists in
+    # no browser; the only `sid` a browser holds is host-only, and HSTS covers
+    # that one. The refused cookie used to be counted and keep the warning.
+    present = {"Set-Cookie": ["sid=x; Domain=evil.example", "sid=y"], "Strict-Transport-Security": HSTS}
+    (finding,) = _no_secure(present)
+    assert _is_mitigated(finding)
+
+
+@pytest.mark.parametrize("url", ["https://", "HTTPS://", "//", "https:///", "wss://"])
+def test_an_endpoint_url_with_no_host_is_delivered_to_nowhere(url):
+    # GURL and NS_NewURI both reject an empty host for a special scheme, so no
+    # group is defined by it in either engine
+    assert response._delivery(url) == "nowhere"
+    assert response._delivery(url, relative_resolves=False) == "nowhere"
+
+
+@pytest.mark.parametrize("url", ["https:example.test/r", "https:///example.test/r"])
+def test_a_special_scheme_tolerates_missing_or_extra_slashes(url):
+    # the URL standard's special-authority-ignore-slashes state: both parse to
+    # https://example.test/r in both engines
+    assert response._delivery(url) == "everywhere"
+
+
+def test_repeated_permissions_policy_headers_are_read_joined():
+    # Chromium's GetResponseHeader joins repeated headers with ", " before the
+    # dictionary parse, so two headers override what one of them would not
+    present = {"feature-policy": "geolocation *; camera *", "permissions-policy": ["geolocation=()", "camera=()"]}
+    assert not [f for f in headers.analyze(_ex(present)) if f.code == "fp-wildcard"]
+
+
+def test_a_repeated_permissions_policy_with_one_bad_value_is_dropped_whole():
+    present = {"feature-policy": "geolocation *; camera *", "permissions-policy": ["geolocation=()", "camera=('self')"]}
+    (finding,) = [f for f in headers.analyze(_ex(present)) if f.code == "fp-wildcard"]
+    assert finding.data == {"features": ["camera", "geolocation"]}
+
+
+def test_merging_findings_without_data_keeps_data_absent():
+    # csp-unsafe-eval carries no data; two policies raising it must not turn
+    # None into {}, or identity() changes for a reason nobody asked for
+    policies = [CLEAN_CSP + "; script-src 'self' 'unsafe-eval'"] * 2
+    (finding,) = [f for f in csp._analyze_csp_all(policies) if f.code == "csp-unsafe-eval"]
+    assert finding.data is None
+
+
+def test_coop_sentences_name_the_opener_not_isolation():
+    # noopener-allow-popups never provided cross-origin isolation (only
+    # same-origin does); what a non-recognising browser loses is the severed
+    # opener. coop-unsafe-none had the same looseness.
+    for code in ("coop-partial-support", "coop-unsafe-none"):
+        assert "keeps a reference to its window" in headers.MESSAGES[code]
+        assert "isolation" not in headers.MESSAGES[code]

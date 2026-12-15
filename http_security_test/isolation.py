@@ -30,10 +30,18 @@ from .message import _lookup_all, _sole_value
 
 # COOP values that sever the opener relationship. noopener-allow-popups cuts the
 # document's own opener while still letting it open popups that keep theirs,
-# which is what a page doing OAuth-style popup flows needs; it ships in Chromium
-# and Safari but not Firefox, where an unrecognised value falls back to
-# unsafe-none. Only same-origin earns crossOriginIsolated -- see _seeks_isolation.
+# which is what a page doing OAuth-style popup flows needs. Only same-origin
+# earns crossOriginIsolated -- see _seeks_isolation.
 COOP_VALUES = frozenset(["same-origin", "same-origin-allow-popups", "noopener-allow-popups"])
+
+# The valid values not every engine recognises. BCD Cross-Origin-Opener-Policy
+# `noopener-allow-popups`: Chrome 131 / Safari 18.4 / Firefox false -- and an
+# engine that does not know a value treats the header as unsafe-none, so users
+# of that one get no COOP from it. Reported at note (principle 8: a protection
+# some users lack is reported, at a lower rating when the gap is narrow) rather
+# than passed as valid, which it was until 2026-12-15. Empty the day BCD shows
+# every engine; the table, not the rule, is what has a shelf life.
+COOP_PARTIAL_VALUES = frozenset(["noopener-allow-popups"])
 
 
 COEP_VALUES = frozenset(["unsafe-none", "require-corp", "credentialless"])
@@ -89,9 +97,12 @@ def _item_parameter(value, name):
 
 
 def _analyze_coop(value):
+    bare = _bare_item(value)
+    if bare in COOP_PARTIAL_VALUES:
+        return [Finding("Cross-Origin-Opener-Policy", "coop-partial-support", {"value": value.strip()})]
     # Browsers fall back to unsafe-none for unrecognised values, so an invalid
     # value and an explicit unsafe-none are the same defect.
-    if _bare_item(value) not in COOP_VALUES:
+    if bare not in COOP_VALUES:
         return [
             Finding(
                 "Cross-Origin-Opener-Policy",

@@ -782,11 +782,13 @@ def test_the_csrf_exemption_dominates_prefix_and_session_name_for_httponly(value
     assert finding.data["evidence"] == []
 
 
-@pytest.mark.parametrize("name", ["__Host-csrf", "__Secure-XSRF-TOKEN", "phpbb3_csrf_sid"])
-def test_the_csrf_exemption_still_lets_secure_escalate_on_the_same_names(name):
+def test_the_csrf_exemption_still_lets_secure_escalate_on_the_same_names():
     # The dominance is scoped to HttpOnly's row -- Secure's row still reads
-    # `prefix`/`session-name` normally for the very same cookie names.
-    assert _find("%s=t; SameSite=Lax" % name, "cookie-no-secure").level == "warning"
+    # `session-name` normally for the very same cookie name. The prefixed
+    # names this used to carry (`__Host-csrf`, `__Secure-XSRF-TOKEN`) earn no
+    # cookie-no-secure at all now: without Secure the browser refuses them,
+    # and cookie-prefix-violated is the finding.
+    assert _find("phpbb3_csrf_sid=t; SameSite=Lax", "cookie-no-secure").level == "warning"
 
 
 # --- fix round: evidence ordering is load-bearing and must be pinned
@@ -831,14 +833,14 @@ def test_a_genuinely_persistent_cookie_still_fires():
 # --- fix round: tier 2 must not contradict tier 1 on the same response
 # (Task 6 review, IMPORTANT 4) -----------------------------------------------
 
-def test_samesite_none_without_secure_is_rejected_not_hardened():
-    # Chrome/Firefox reject SameSite=None without Secure outright
-    # (cookie-samesite-none-insecure, tier 1); a tier-2 fact about what a
-    # cross-site-sent cookie "does" would contradict that on the same
-    # response.
+def test_samesite_none_without_secure_is_rejected_and_still_hardened():
+    # This used to assert the opposite: two engines reject SameSite=None
+    # without Secure, so tier 2 was skipped as contradicting tier 1. Reversed
+    # 2026-12-15 by the human -- a suppression needs every browser, and the
+    # third stores the cookie and sends it cross-site, so both facts stand.
     codes = _codes("a=b; SameSite=None")
     assert "cookie-samesite-none-insecure" in codes
-    assert "cookie-samesite-none" not in codes
+    assert "cookie-samesite-none" in codes
 
 
 def test_samesite_none_with_secure_is_still_hardened():
@@ -1044,3 +1046,118 @@ def test_a_bare_lifetime_flag_sets_no_expiry(value):
     # flags carry no value to parse, so no expiry is set and the cookie is not
     # persistent.
     assert "cookie-persistent" not in _codes(value)
+
+
+# --- a cookie its prefix makes the browser refuse earns tier 1 only --------
+# Decided 2026-12-15 by the human. Every tier-2 finding describes what a
+# stored cookie does; a refused one is never stored, and cookie-prefix-violated
+# already says why. Any unmet requirement refuses it, not only Secure.
+
+TIER_2 = ("cookie-no-secure", "cookie-no-httponly", "cookie-no-samesite", "cookie-persistent",
+          "cookie-domain-broad", "cookie-samesite-none")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "__Secure-sid=x; Max-Age=86400",  # no Secure
+        "__Host-sid=x; Secure; Path=/app; Max-Age=86400",  # Path is not /
+        "__Host-sid=x; Secure; Path=/; Domain=example.com; SameSite=None",  # Domain set
+    ],
+)
+def test_a_cookie_its_prefix_refuses_earns_no_tier_2_finding(value):
+    codes = _codes(value, host="example.com")
+    assert "cookie-prefix-violated" in codes
+    assert not set(codes) & set(TIER_2)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "__Host-Http-sid=x; Secure; HttpOnly; Path=/app; Max-Age=86400",  # fails __Host-'s path rule
+        "__Host-Http-sid=x; HttpOnly; Path=/; Max-Age=86400",  # fails __Host-'s secure rule
+        "__Host-Http-sid=x; Secure; HttpOnly; Path=/; Domain=example.com; Max-Age=86400",  # fails __Host-'s domain rule
+        "=__Host-Http-x; Max-Age=86400",  # a hidden __Host-Http- is a hidden __Host- too
+    ],
+)
+def test_a_host_http_cookie_failing_a_host_rule_is_refused_everywhere(value):
+    # Every engine matches a prefix with startswith (Chromium kPrefixes,
+    # WebKit CookieJarDB), so to one that knows only __Host- this is a __Host-
+    # cookie -- and it fails that rule too. Refused in every browser, whatever
+    # BCD says about __Http- support. Second review, Important 1.
+    codes = _codes(value, host="example.com")
+    assert not set(codes) & set(TIER_2)
+
+
+def test_a_prefixed_cookie_meeting_its_requirements_is_still_judged():
+    codes = _codes("__Host-sid=x; Secure; Path=/; Max-Age=86400", host="example.com")
+    assert "cookie-prefix-violated" not in codes
+    assert {"cookie-no-httponly", "cookie-no-samesite", "cookie-persistent"} <= set(codes)
+
+
+# --- every refused cookie earns tier 1 only --------------------------------
+# Widened from the prefix case the same day, by the human: a tier-1 finding
+# that says the cookie is never stored refuses it, whatever the reason.
+
+REFUSED = [
+    ("cookie-control-character", "sid=a\x01b; Max-Age=86400", True),
+    ("cookie-oversized", "sid=" + "a" * 5000 + "; Max-Age=86400", True),
+    ("cookie-secure-over-plaintext", "sid=x; Secure; Max-Age=86400", False),
+    ("cookie-hidden-prefix", "=__Secure-x; Max-Age=86400", True),
+    ("cookie-domain-mismatch", "sid=x; Domain=other.example; Max-Age=86400", True),
+]
+
+
+@pytest.mark.parametrize("code,value,trustworthy", REFUSED, ids=[r[0] for r in REFUSED])
+def test_a_refused_cookie_earns_no_tier_2_finding(code, value, trustworthy):
+    codes = _codes(value, trustworthy=trustworthy, host="example.com")
+    assert code in codes
+    assert not set(codes) & set(TIER_2)
+
+
+def test_the_refusing_codes_are_declared():
+    assert set(cookies.COOKIE_REFUSED_CODES) == {code for code, _, _ in REFUSED} | {"cookie-prefix-violated"}
+
+
+# --- a cookie only SOME browsers refuse is still judged ---------------------
+# The human's rule, 2026-12-15: a suppression needs every browser, never most.
+# "If only some browsers are unprotected, we still report the issue."
+# BCD Set-Cookie.json: SameSite.none_requires_secure and
+# http_host-http_prefixes are both Safari `false`.
+
+
+@pytest.mark.parametrize(
+    "value,code",
+    [
+        ("sid=x; SameSite=None; Max-Age=86400", "cookie-samesite-none-insecure"),
+        ("__Http-sid=x; Secure; Max-Age=86400", "cookie-prefix-violated"),
+        ("__Host-Http-sid=x; Secure; Path=/; Max-Age=86400", "cookie-prefix-violated"),
+        ("=__Http-x; Max-Age=86400", "cookie-hidden-prefix"),
+    ],
+)
+def test_a_cookie_only_some_browsers_refuse_is_still_judged(value, code):
+    codes = _codes(value, host="example.com")
+    assert code in codes
+    assert "cookie-persistent" in codes
+
+
+def test_samesite_none_without_secure_still_says_it_is_sent_cross_site():
+    # The gate this replaced skipped cookie-samesite-none on this cookie because
+    # two engines refuse it. The third stores it and sends it cross-site, so
+    # the fact stands.
+    assert "cookie-samesite-none" in _codes("sid=x; SameSite=None; Secure", host="example.com")
+    assert "cookie-samesite-none" in _codes("sid=x; SameSite=None", host="example.com")
+
+
+@pytest.mark.parametrize(
+    "value,code",
+    [
+        ("sid=x; SameSite=Bogus; Max-Age=86400", "cookie-samesite-invalid"),  # falls back to the default
+        ("sid=x; Partitioned; Max-Age=86400", "cookie-partitioned-insecure"),  # only the attribute goes
+        ("sid=x; Secrue; Max-Age=86400", "cookie-unknown-attribute"),  # the attribute is ignored
+    ],
+)
+def test_a_stored_cookie_with_a_tier_1_finding_is_still_judged(value, code):
+    codes = _codes(value, host="example.com")
+    assert code in codes
+    assert "cookie-persistent" in codes
