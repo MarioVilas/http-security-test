@@ -35,7 +35,15 @@ whatever it is handed; a `Run` supplies exactly those names.
 
 import collections
 
-Hop = collections.namedtuple("Hop", "origin code destination followed refused", defaults=(True, None))
+# `withheld` counts the `-H` headers this hop dropped because it left https
+# for http -- a count, never the names, since the names alone can say whose
+# credentials were in play. Defaults to 0 so a hop that withheld nothing is
+# written exactly as before.
+Hop = collections.namedtuple(
+    "Hop",
+    "origin code destination followed refused withheld",
+    defaults=(True, None, 0),
+)
 
 Failure = collections.namedtuple("Failure", "target kind message")
 
@@ -53,5 +61,15 @@ FAILURE_KINDS = ("dns", "refused", "timeout", "reset", "tls", "protocol", "other
 # `method` is last and defaults to None so adding it cannot renumber the
 # existing positional fields. A source that does not know its method -- a
 # format parser that recorded only a response -- simply leaves it unset, and
-# run.analysed() then writes no `method` key at all.
-Run = collections.namedtuple("Run", "kind target url status reason hops method", defaults=((), None))
+# run.analysed() then writes no `method` key at all. It is the method of the
+# request that produced the analysed response: after a redirect, what a
+# browser would have sent (cli/live.py redirect_method()), which is not
+# always what `-X` asked for -- a 302 makes a POST a GET.
+#
+# `cookie_verbatim` is True when a `-H Cookie` header could not seed the
+# cookie jar (it repeats a name) and went out as given, with no jar at all.
+Run = collections.namedtuple(
+    "Run",
+    "kind target url status reason hops method cookie_verbatim",
+    defaults=((), None, False),
+)

@@ -16,10 +16,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import contextlib
 import email.message
 import http.client
 import http.server
 import io
+import pathlib
 import socket
 import ssl
 import threading
@@ -376,3 +378,331 @@ def test_max_redirects_above_ten_is_honoured_past_urllibs_own_ceiling():
     finally:
         server.shutdown()
         thread.join(timeout=5)
+
+
+LOOPBACK_PEM = pathlib.Path(__file__).parent / "loopback.pem"
+
+
+@contextlib.contextmanager
+def _serve(routes, tls=False):
+    """A loopback server answering `routes` and recording what it received.
+
+    `routes` maps a path to `(status, [(name, value), ...])`; an unknown path
+    gets 404. Yields an object with `.url` (scheme://127.0.0.1:PORT, no
+    trailing slash), `.received`, a list of `(path, {lower-name: value})`
+    in arrival order, and `.methods`, the `(method, path)` of each request. A recording server is the only way to assert that a
+    header was NOT sent. `tests/loopback.pem` is a self-signed certificate
+    for 127.0.0.1; clients fetch with `insecure=True`, so its expiry never
+    matters.
+    """
+    received = []
+    methods = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            methods.append((self.command, self.path))
+            received.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+            status, pairs = routes.get(self.path, (404, []))
+            self.send_response(status)
+            for name, value in pairs:
+                self.send_header(name, value)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_POST = do_PUT = do_DELETE = do_HEAD = do_OPTIONS = do_GET
+
+        def log_message(self, *args, **kwargs):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    if tls:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(str(LOOPBACK_PEM))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    # A short poll, because shutdown() waits out one poll interval per server.
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+
+    class Served:
+        pass
+
+    served = Served()
+    served.url = "%s://127.0.0.1:%d" % ("https" if tls else "http", server.server_address[1])
+    served.received = received
+    served.methods = methods
+    try:
+        yield served
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+LOOPBACK = OPTIONS._replace(insecure=True, patterns=("127.0.0.1",))
+SECRETS = ["Authorization: Bearer s3cret", "X-Api-Key: k"]
+
+
+def _downgrade(options):
+    with _serve({"/x": (200, [])}) as plain, _serve({"/": (302, [("Location", plain.url + "/x")])}, tls=True) as tls:
+        facts, item = live.fetch(tls.url + "/", options)[0]
+    return facts, item, plain.received[-1][1]
+
+
+def test_a_redirect_to_plaintext_withholds_every_extra_header():
+    # This is the leak reproduced: before the guard, both arrive in cleartext.
+    facts, item, got = _downgrade(LOOPBACK._replace(headers=SECRETS))
+    assert "authorization" not in got
+    assert "x-api-key" not in got
+    assert got["user-agent"] == "test-agent"
+    assert facts.hops[-1].withheld == 2
+    names = {name.lower() for name, _ in item.request.headers}
+    assert "authorization" not in names  # the record does not lie
+    assert "x-api-key" not in names
+
+
+def test_send_headers_over_http_restores_the_old_behaviour():
+    options = LOOPBACK._replace(headers=SECRETS, send_headers_over_http=True)
+    facts, item, got = _downgrade(options)
+    assert got["authorization"] == "Bearer s3cret"
+    assert facts.hops[-1].withheld == 0
+    assert ("Authorization", "Bearer s3cret") in item.request.headers
+
+
+def _secret_request(url, user_agent="test-agent"):
+    request = urllib.request.Request(url)
+    request.add_header("User-Agent", user_agent)
+    request.add_header("Authorization", "Bearer s3cret")
+    return request
+
+
+def _redirect(chain, request, newurl):
+    return chain.redirect_request(request, None, 302, "Found", email.message.Message(), newurl)
+
+
+def test_an_https_to_https_redirect_keeps_the_headers():
+    chain = live._Chain(("example.com", "*.example.com"), withhold=("Authorization",), user_agent="test-agent")
+    new = _redirect(chain, _secret_request("https://example.com/"), "https://www.example.com/")
+    assert new.get_header("Authorization") == "Bearer s3cret"
+    assert chain.hops[-1].withheld == 0
+    assert chain.last is new
+
+
+def test_withheld_headers_stay_withheld_and_an_http_target_keeps_its_own():
+    chain = live._Chain(("example.com",), withhold=("Authorization",), user_agent="test-agent")
+    kept = _redirect(chain, _secret_request("http://example.com/"), "http://example.com/a")
+    assert kept.get_header("Authorization") == "Bearer s3cret"
+    assert chain.hops[-1].withheld == 0
+    dropped = _redirect(chain, _secret_request("https://example.com/"), "http://example.com/b")
+    assert not dropped.has_header("Authorization")
+    assert chain.hops[-1].withheld == 1
+    again = _redirect(chain, dropped, "https://example.com/c")
+    assert not again.has_header("Authorization")
+    assert chain.hops[-1].withheld == 0
+
+
+def test_a_downgrade_restores_the_configured_user_agent():
+    chain = live._Chain(("example.com",), withhold=("User-agent",), user_agent="cfg")
+    new = _redirect(chain, _secret_request("https://example.com/", user_agent="from-H"), "http://example.com/")
+    assert new.get_header("User-agent") == "cfg"
+
+
+def test_the_request_record_matches_what_the_server_received():
+    routes = {"/a": (302, [("Location", "/b")]), "/b": (200, [])}
+    with _serve(routes) as served:
+        _facts, item = live.fetch(served.url + "/a", LOOPBACK._replace(headers=["X-Test: yes"]))[0]
+    path, got = served.received[-1]
+    assert path == "/b"
+    record = {name.lower(): value for name, value in item.request.headers}
+    unclaimed = {"accept-encoding", "connection"}  # see raw_request()'s docstring
+    assert record == {name: value for name, value in got.items() if name not in unclaimed}
+
+
+SET_AND_REDIRECT = {
+    "/a": (302, [("Set-Cookie", "s=1; Path=/"), ("Location", "/b")]),
+    "/b": (200, []),
+}
+
+
+def _received(served, path):
+    return [got for seen, got in served.received if seen == path][-1]
+
+
+def test_a_cookie_set_on_a_redirect_is_sent_on_the_next_hop():
+    with _serve(SET_AND_REDIRECT) as served:
+        live.fetch(served.url + "/a", LOOPBACK)
+    assert _received(served, "/b")["cookie"] == "s=1"
+
+
+def test_a_seeded_cookie_is_replaced_by_a_set_cookie_of_its_name():
+    with _serve(SET_AND_REDIRECT) as served:
+        live.fetch(served.url + "/a", LOOPBACK._replace(headers=["Cookie: s=old; k=v"]))
+    assert _received(served, "/a")["cookie"] == "s=old; k=v"
+    assert _received(served, "/b")["cookie"] == "s=1; k=v"  # replaced in place
+
+
+def _rendered(jar, url="https://example.com/"):
+    request = urllib.request.Request(url)
+    jar.add_cookie_header(request)
+    return request.get_header("Cookie")
+
+
+@pytest.mark.parametrize("header", ["a=1", 'x="q,1"; s=2', "%41=b=c", "nameless", "a=1; nameless; b=2", "a="])
+def test_the_seeded_jar_sends_every_pair_as_given(header):
+    assert _rendered(live.seed_jar("https://example.com/", header)) == header
+
+
+def test_respelling_alone_keeps_the_jar():
+    assert _rendered(live.seed_jar("https://example.com/", "a=1;b=2")) == "a=1; b=2"
+
+
+@pytest.mark.parametrize("header,sent", [("a=1;;b=2", "a=1; b=2"), ("a=1;", "a=1"), ("", None)])
+def test_empty_cookie_pieces_are_skipped(header, sent):
+    jar = live.seed_jar("https://example.com/", header)
+    assert jar is not None
+    assert _rendered(jar) == sent
+
+
+def test_a_repeated_cookie_name_is_sent_verbatim():
+    assert live.seed_jar("https://example.com/", "a=1; a=2") is None
+    with _serve(SET_AND_REDIRECT) as served:
+        facts, _item = live.fetch(served.url + "/a", LOOPBACK._replace(headers=["Cookie: a=1; a=2"]))[0]
+    assert _received(served, "/a")["cookie"] == "a=1; a=2"
+    assert _received(served, "/b")["cookie"] == "a=1; a=2"  # no jar: s=1 is not sent back
+    assert facts.cookie_verbatim is True
+
+
+def test_an_ordinary_fetch_is_not_marked_verbatim():
+    with _serve({"/": (200, [])}) as served:
+        facts, _item = live.fetch(served.url + "/", LOOPBACK._replace(headers=["Cookie: a=1"]))[0]
+    assert facts.cookie_verbatim is False
+
+
+def test_a_seeded_cookie_is_host_only_and_secure_on_https():
+    jar = live.seed_jar("https://example.com/", "a=1")
+    assert _rendered(jar) == "a=1"
+    assert _rendered(jar, "https://www.example.com/") is None
+    assert _rendered(jar, "http://example.com/") is None
+
+
+class _SetCookieResponse:
+    def __init__(self, value):
+        self._headers = email.message.Message()
+        self._headers["Set-Cookie"] = value
+
+    def info(self):
+        return self._headers
+
+
+def test_a_host_only_set_cookie_is_not_sent_to_a_subdomain():
+    # The stdlib's default policy sends this cookie to www.example.com, which
+    # no browser does; DomainStrictNonDomain is what stops it.
+    jar = live.new_jar()
+    jar.extract_cookies(_SetCookieResponse("a=1; Path=/"), urllib.request.Request("http://example.com/"))
+    assert _rendered(jar, "http://example.com/") == "a=1"
+    assert _rendered(jar, "http://www.example.com/") is None
+
+
+def test_a_lowercase_cookie_header_seeds_the_jar():
+    assert live.cookie_header(["X: y", "cookie: a=1"]) == "a=1"
+    assert live.cookie_header(["Cookie: a=1", "COOKIE: b=2"]) == "b=2"  # the last, as urllib sends
+    assert live.cookie_header(["X: y"]) is None
+
+
+def test_two_targets_do_not_share_a_jar():
+    routes = {"/set": (200, [("Set-Cookie", "a=1; Path=/")]), "/echo": (200, [])}
+    with _serve(routes) as served:
+        live.fetch(served.url + "/set", LOOPBACK)
+        live.fetch(served.url + "/echo", LOOPBACK)
+    assert "cookie" not in _received(served, "/echo")
+
+
+def test_the_request_record_carries_the_jars_cookie():
+    with _serve(SET_AND_REDIRECT) as served:
+        _facts, item = live.fetch(served.url + "/a", LOOPBACK._replace(headers=["Cookie: k=v"]))[0]
+    record = dict(item.request.headers)
+    assert record["Cookie"] == "k=v; s=1"
+    assert record["Cookie"] == _received(served, "/b")["cookie"]
+    assert [name for name, _ in item.request.headers].count("Cookie") == 1
+
+
+def test_the_record_lists_the_user_agent_actually_sent():
+    # One User-Agent, the one on the wire: -H overrides -A on a direct
+    # request, and a downgrade puts -A back.
+    with _serve({"/": (200, [])}) as served:
+        _facts, item = live.fetch(served.url + "/", LOOPBACK._replace(headers=["User-Agent: x"]))[0]
+    assert [pair for pair in item.request.headers if pair[0].lower() == "user-agent"] == [("User-Agent", "x")]
+    assert served.received[-1][1]["user-agent"] == "x"
+    _facts, item, got = _downgrade(LOOPBACK._replace(headers=["User-Agent: x"]))
+    assert [pair for pair in item.request.headers if pair[0].lower() == "user-agent"] == [("User-Agent", "test-agent")]
+    assert got["user-agent"] == "test-agent"
+
+
+def test_a_seeded_cookie_kept_off_a_downgrade_is_counted():
+    # The jar's Secure flag keeps it off the plaintext leg, as a verbatim
+    # Cookie is withheld -- and the hop must say so either way.
+    facts, item, got = _downgrade(LOOPBACK._replace(headers=["Cookie: sid=1", "Authorization: Bearer s3cret"]))
+    assert "cookie" not in got
+    assert facts.hops[-1].withheld == 2
+    assert "Cookie" not in dict(item.request.headers)
+
+
+def test_a_seeded_cookie_on_an_http_target_is_not_counted():
+    chain = live._Chain(("example.com",), withhold=(), user_agent="ua", jar=live.seed_jar("http://example.com/", "sid=1"))
+    _redirect(chain, _secret_request("http://example.com/"), "http://example.com/b")
+    assert chain.hops[-1].withheld == 0
+
+
+def test_send_headers_over_http_also_sends_a_seeded_cookie():
+    facts, _item, got = _downgrade(LOOPBACK._replace(headers=["Cookie: sid=1"], send_headers_over_http=True))
+    assert got["cookie"] == "sid=1"
+    assert facts.hops[-1].withheld == 0
+
+
+# Fetch's HTTP-redirect fetch, as all three engines implement it: Chromium
+# ComputeMethodForRedirect(), Firefox ShouldRewriteRedirectToGET(), WebKit
+# shouldUseGet(). Not urllib's rule, which turns HEAD into GET and refuses
+# PUT/DELETE on 301-303 and anything but GET/HEAD on 307/308.
+BROWSER_REDIRECTS = [
+    ("GET", 302, "GET"),
+    ("POST", 301, "GET"),
+    ("POST", 302, "GET"),
+    ("PUT", 302, "PUT"),
+    ("DELETE", 301, "DELETE"),
+    ("HEAD", 302, "HEAD"),
+    ("POST", 303, "GET"),
+    ("PUT", 303, "GET"),
+    ("HEAD", 303, "HEAD"),
+    ("POST", 307, "POST"),
+    ("PUT", 308, "PUT"),
+    ("HEAD", 307, "HEAD"),
+    ("OPTIONS", 308, "OPTIONS"),
+]
+
+
+@pytest.mark.parametrize("method,code,expected", BROWSER_REDIRECTS)
+def test_a_redirect_changes_the_method_as_a_browser_does(method, code, expected):
+    routes = {"/a": (code, [("Location", "/b")]), "/b": (200, [])}
+    with _serve(routes) as served:
+        facts, item = live.fetch(served.url + "/a", LOOPBACK._replace(method=method))[0]
+    assert served.methods == [(method, "/a"), (expected, "/b")]
+    assert facts.status == 200
+    assert facts.method == expected  # the record names what went out last
+    assert item.request.method == expected
+    assert item.request.raw.startswith("%s /b HTTP/1.1" % expected)
+
+
+@pytest.mark.parametrize("code,kept", [(302, False), (303, False), (307, True), (308, True)])
+def test_request_body_headers_go_only_when_the_method_changes(code, kept):
+    routes = {"/a": (code, [("Location", "/b")]), "/b": (200, [])}
+    body_headers = ["Content-Type: text/plain", "Content-Language: en", "Content-Encoding: gzip", "Content-Location: /x"]
+    options = LOOPBACK._replace(method="POST", headers=body_headers + ["X-Test: yes"])
+    with _serve(routes) as served:
+        _facts, item = live.fetch(served.url + "/a", options)[0]
+    path, got = served.received[-1]
+    assert path == "/b"
+    for name in ("content-type", "content-language", "content-encoding", "content-location"):
+        assert (name in got) is kept
+    assert got["x-test"] == "yes"
+    record = {name.lower() for name, _ in item.request.headers}
+    assert ("content-type" in record) is kept

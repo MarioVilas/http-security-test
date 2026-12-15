@@ -105,6 +105,14 @@ DOCUMENT = {
 }
 
 
+def test_a_withholding_hop_is_annotated_on_the_terminal():
+    document = copy.deepcopy(DOCUMENT)
+    document["results"][0]["source"]["hops"][0].update({"from": "https://example.com/", "to": "http://example.com/x", "withheld": 2})
+    rendered = text.render(document, color=False)
+    line = next(line for line in rendered.splitlines() if "http://example.com/x" in line)
+    assert line.endswith("(withheld: 2 -H header(s))")
+
+
 def _document_with_cookies(rows):
     """The module's DOCUMENT with a cookies inventory spliced in."""
     document = copy.deepcopy(DOCUMENT)

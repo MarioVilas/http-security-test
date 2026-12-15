@@ -66,6 +66,8 @@ def _source_lines(source):
         line = "    %s %s %s %s" % (hop["from"], hop["code"], arrow, hop["to"])
         if not hop["followed"]:
             line += "   (refused: %s)" % hop.get("refused", "scope")
+        if hop.get("withheld"):
+            line += "   (withheld: %d -H header(s))" % hop["withheld"]
         lines.append(line)
     return lines
 

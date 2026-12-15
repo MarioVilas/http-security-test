@@ -20,6 +20,8 @@ import io
 import json
 import sys
 
+import pytest
+
 from http_security_test.cli import commands, options, outcome
 from http_security_test.exchange import Exchange, host
 from http_security_test.message import Request, Response
@@ -432,3 +434,64 @@ def test_the_scope_in_force_reaches_the_fetcher(capsys):
     commands.do_scan(parse(["scan", "https://a.test/"]), source=source)
     capsys.readouterr()
     assert seen["patterns"] == ("a.test", "*.a.test")
+
+
+def test_a_withheld_hop_is_reported_by_count_never_by_name(capsys):
+    hop = outcome.Hop("https://a.test/", 302, "http://a.test/x", True, None, 2)
+    argv = ["scan", "-H", "Authorization: Bearer s3cret", "https://a.test/"]
+    commands.do_scan(parse(argv), source=source_of(ok("https://a.test/", hops=(hop,))))
+    err = capsys.readouterr().err
+    assert "http://a.test/x" in err
+    assert "2 -H header(s) withheld" in err
+    assert "Authorization" not in err
+    assert "s3cret" not in err
+
+
+def test_send_headers_over_http_reaches_the_fetcher(capsys):
+    seen = []
+
+    def source(target, options):
+        seen.append(options.send_headers_over_http)
+        return (ok(target),)
+
+    commands.do_scan(parse(["scan", "https://a.test/"]), source=source)
+    commands.do_scan(parse(["scan", "--send-headers-over-http", "https://a.test/"]), source=source)
+    capsys.readouterr()
+    assert seen == [False, True]
+
+
+def test_a_verbatim_cookie_is_noted_on_stderr(capsys):
+    facts, item = ok("https://a.test/")
+    facts = facts._replace(cookie_verbatim=True)
+    argv = ["scan", "-H", "Cookie: sid=s3cret; sid=other", "https://a.test/"]
+    commands.do_scan(parse(argv), source=source_of((facts, item)))
+    err = capsys.readouterr().err
+    lines = [line for line in err.splitlines() if "repeats a name" in line]
+    assert len(lines) == 1
+    assert lines[0].startswith("https://a.test/: ")
+    assert "s3cret" not in err
+
+
+ERROR_HINT = "the headers analysed are this error response's, which may differ from the application's"
+
+
+@pytest.mark.parametrize("status", [400, 404, 500])
+def test_an_error_status_prints_the_hint_and_exits_zero(status, capsys):
+    code = commands.do_scan(parse(["scan", "https://a.test/"]), source=source_of(ok("https://a.test/", status=status)))
+    err = capsys.readouterr().err
+    assert "https://a.test/: HTTP %d -- %s" % (status, ERROR_HINT) in err
+    assert code == 0
+
+
+@pytest.mark.parametrize("status", [200, 302, 399, None])
+def test_a_non_error_status_prints_no_hint(status, capsys):
+    commands.do_scan(parse(["scan", "https://a.test/"]), source=source_of(ok("https://a.test/", status=status)))
+    assert ERROR_HINT not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_rate_limited_status_prints_only_the_retry_note(status, capsys):
+    commands.do_scan(parse(["scan", "https://a.test/"]), source=source_of(ok("https://a.test/", status=status)))
+    err = capsys.readouterr().err
+    assert "come back later" in err
+    assert ERROR_HINT not in err

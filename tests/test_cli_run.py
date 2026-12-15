@@ -84,6 +84,11 @@ def test_a_refused_hop_records_why():
     assert hop["refused"] == "scope"
 
 
+def test_a_withholding_hop_records_the_count():
+    hops = (outcome.Hop("https://a/", 302, "http://a/x", True, None, 2),)
+    assert run.analysed(_facts(hops=hops), REPORT)["source"]["hops"][0]["withheld"] == 2
+
+
 def test_hops_are_present_even_when_empty():
     # Derived content is always there; only passthrough is conditional.
     assert run.analysed(_facts(), REPORT)["source"]["hops"] == []

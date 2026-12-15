@@ -1,6 +1,8 @@
 # What the Observatory comparison changes
 
-2026-12-15. Status: design agreed, nothing implemented. The four decisions it
+2026-12-15. Status: design agreed; the fetch group (items 1–3) implemented the
+same day, per `docs/superpowers/plans/2026-12-15-observatory-fetch-group.md`,
+the rules group (items 4–7) not yet. The four decisions it
 needed are recorded at the end. The corpus measurement then found two
 neighbouring false negatives, described at the end of section 4, and both
 were taken into item 4. No decision is open. Two
@@ -101,7 +103,9 @@ target host and to https.
 
 **What the user sees.** One stderr line per withheld hop, naming the hop and
 the count of headers, never their names or values. `--send-headers-over-http`
-restores the old behaviour; the name is Observatory's.
+restores the old behaviour; the name is Observatory's. The hop also carries
+`withheld` (the count) in the run document, written only when non-zero, the
+way `refused` is written only when it applies (decided 2026-12-15, below).
 
 ## 2. A cookie jar per target
 
@@ -142,17 +146,21 @@ each `name=value` pair in it becomes a cookie in the jar:
   and following it is the point: the tool continues the session the tester
   started, as their browser would.
 
-**The request it produces is byte-identical to the header given**, tested for
-ordinary pairs, quoted values, commas, percent-encoding, a nameless cookie and
-an `=` inside a value. Cookies are created as version 0, which the stdlib emits
-verbatim and in insertion order.
+**Pairs are kept; spelling is not** (decided 2026-12-15, replacing the
+byte-identical rule this section first had). The jar emits `a=1; b=2` for
+`a=1;b=2`, and that is accepted: the CLI does not promise exact bytes, and a
+tester who needs them gets a separate raw-request input someday rather than a
+jar that refuses to normalise. Empty pieces (`a=1;;b=2`, a trailing `;`) are
+skipped. Cookies are created as version 0, which the stdlib emits verbatim and
+in insertion order, and a replaced name keeps its position.
 
 **One input does not survive: a repeated name.** `Cookie: a=1; a=2` comes back
 as `a=2`, because the jar is keyed by name. Sending the same name twice is a
 real test technique, so that input is not degraded silently. The seeded jar's
-output for the target URL is compared with the header as given; if they differ
-the header is sent verbatim as today, the jar is left out for that target, and
-one stderr line says so. Refusing the input would be worse than accepting it.
+output for the target URL is compared, pair by pair, with the header as
+given; if a pair was lost the header is sent verbatim as today, the jar is left
+out for that target, and one stderr line says so. Refusing the input would be
+worse than accepting it.
 
 Two consequences, both decided:
 
@@ -590,6 +598,14 @@ All four on 2026-12-15, by the human, each against a stated alternative.
   above zero, lets a five-minute policy silence a warning on a cookie that
   outlives it.
 
+Two more by the human while planning the fetch group, the same day:
+
+- **`withheld` enters the run document** as an optional hop key, rather than
+  living on stderr alone.
+- **A `Cookie` header need not be reproduced byte for byte.** Pairs are kept
+  and spelling is not; only a lost pair (a repeated name) falls back to the
+  verbatim header. Exact bytes are a future raw-request input's job.
+
 And one more the same day, after the corpus measurement:
 
 - **`frame-ancestors https://*` is fixed with item 4.** It is the same
@@ -709,7 +725,11 @@ stay with `csp-invalid-keyword`.
 
 Each is a task before the item it belongs to.
 
-- Item 1: the header leak, reproduced live against a loopback server.
+- ~~Item 1: the header leak, reproduced live against a loopback server.~~
+  Verified 2026-12-15: `Authorization` reached a plaintext loopback server
+  after a TLS loopback redirect to it.
+  `test_a_redirect_to_plaintext_withholds_every_extra_header` is that
+  reproduction, and it failed on exactly that before the fix.
 - Item 2: an application that actually fails without the jar.
 - Item 4: what Chromium does with `data://*`. Only Firefox was read; the rule
   does not depend on the answer, since `data` is excluded either way.

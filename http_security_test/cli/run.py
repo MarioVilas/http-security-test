@@ -60,6 +60,10 @@ def _hop(hop):
     }
     if hop.refused:
         row["refused"] = hop.refused
+    # Present only when non-zero, as `refused` is present only when it applies:
+    # a key that is almost always 0 would be noise on every hop of every run.
+    if getattr(hop, "withheld", 0):
+        row["withheld"] = hop.withheld
     return row
 
 

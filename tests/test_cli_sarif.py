@@ -260,6 +260,13 @@ def test_the_request_and_response_are_cached_once_and_referenced():
     assert run_block["webResponses"][0]["reasonPhrase"] == "OK"
 
 
+def test_sarif_carries_withheld_on_the_hop():
+    document = copy.deepcopy(SCANNED)
+    document["results"][0]["source"]["hops"][0]["withheld"] = 2
+    request = sarif.log(document)["runs"][0]["webRequests"][0]
+    assert request["properties"]["hops"][0]["withheld"] == 2
+
+
 def test_the_redirect_chain_rides_on_the_request_not_on_every_finding():
     run_block = sarif.log(SCANNED)["runs"][0]
     request = run_block["webRequests"][0]

@@ -105,16 +105,28 @@ def _exit_code(document, fail_on):
     return 0
 
 
-def _rate_limited(facts, item):
-    """A note for 429 and 503, or None.
+def _status_note(facts, item):
+    """A stderr note about the final status, or None.
 
-    The one retry signal that is a fact rather than a prediction: RFC 9110
-    defines both statuses as "try later" and Retry-After as when. Echoing it
-    guesses nothing, unlike sniffing a response for a WAF interstitial, which
-    this tool deliberately does not do. `status` and `target` are run facts;
+    Two cases. 429 and 503 echo Retry-After: the one retry signal that is a
+    fact rather than a prediction, since RFC 9110 defines both statuses as
+    "try later" and Retry-After as when. Echoing it guesses nothing, unlike
+    sniffing a response for a WAF interstitial, which this tool deliberately
+    does not do. Any other 4xx or 5xx says that the headers analysed are an
+    error response's -- not a gate, the analysis runs regardless and the exit
+    code is untouched; `source.status` carries the fact for any consumer that
+    wants to decide for itself. `status` and `target` are run facts;
     `Retry-After` lives on the message, so it takes both.
     """
-    if facts.status not in (429, 503):
+    status = facts.status
+    if not isinstance(status, int):
+        return None
+    if status >= 400 and status not in (429, 503):
+        return (
+            "%s: HTTP %s -- the headers analysed are this error response's, which may differ from the application's"
+            % (facts.target, status)
+        )
+    if status not in (429, 503):
         return None
     values = mapping(item.response.headers).get("retry-after") or []
     when = "; Retry-After: %s" % values[0] if values else ""
@@ -181,6 +193,7 @@ def do_scan(args, source=None):
         no_redirect=args.no_redirect,
         max_redirects=args.max_redirects,
         patterns=patterns,
+        send_headers_over_http=args.send_headers_over_http,
     )
 
     started = run.timestamp()
@@ -194,7 +207,22 @@ def do_scan(args, source=None):
                 )
                 results.append(run.failed(facts))
                 continue
-            note = _rate_limited(facts, item)
+            # One line per withholding hop, naming the hop and a count --
+            # never a header name, never a value.
+            for hop in facts.hops:
+                if getattr(hop, "withheld", 0):
+                    print(
+                        "%s: redirect to %s leaves https for http -- %d -H header(s) withheld "
+                        "(--send-headers-over-http sends them)" % (facts.target, hop.destination, hop.withheld),
+                        file=sys.stderr,
+                    )
+            if getattr(facts, "cookie_verbatim", False):
+                print(
+                    "%s: the Cookie header repeats a name, which a cookie jar cannot hold, so it is "
+                    "sent as given and cookies set along the redirect chain are not sent back" % facts.target,
+                    file=sys.stderr,
+                )
+            note = _status_note(facts, item)
             if note:
                 print(note, file=sys.stderr)
             results.append(run.analysed(facts, report(item)))

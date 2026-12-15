@@ -91,6 +91,11 @@ def _add_scan(verbs):
     request.add_argument("-t", "--timeout", type=float, default=15.0)
     request.add_argument("-k", "--insecure", action="store_true", help="do not verify TLS certificates")
     request.add_argument("--proxy", metavar="URL", help="send through this proxy")
+    request.add_argument(
+        "--send-headers-over-http",
+        action="store_true",
+        help="keep sending -H headers after a redirect from https to http",
+    )
 
     wander = parser.add_argument_group("redirects and scope")
     wander.add_argument(

@@ -484,6 +484,59 @@ errors arrive inside `URLError`; and `RemoteDisconnected` subclasses both
 `ConnectionResetError` and `BadStatusLine`, so the reset branch catches it and a
 separate branch would be dead code.
 
+**What a redirect chain carries, decided 2026-12-15** (the fetch group of
+`docs/designs/2026-12-15-observatory-ports.md`; plan
+`docs/superpowers/plans/2026-12-15-observatory-fetch-group.md`):
+
+- **`-H` headers are withheld from a hop that leaves https for http** —
+  every one of them, not a guessed subset of secrets, and they stay withheld
+  for the rest of the chain. `User-Agent` is put back from `-A`, because a
+  `-H User-Agent` shares urllib's key. Host changes are not covered: the user
+  declared the hosts. A target typed `http://` still gets them on its first
+  request. `--send-headers-over-http` restores the old behaviour. The leak was
+  reproduced live against loopback TLS → plaintext before the fix. The request
+  record is built from the request `_Chain` built last (`_Chain.last`), not
+  from `options`, so it never claims a withheld credential was sent, and it
+  lists the one `User-Agent` actually on the wire.
+  A seeded cookie kept off a plaintext leg by its `Secure` flag counts in
+  `withheld` as one header, exactly as a verbatim `Cookie` does, and
+  `--send-headers-over-http` seeds without `Secure` so the flag's promise
+  holds for it too.
+- **One cookie jar per target**, under
+  `DefaultCookiePolicy(strict_ns_domain=DomainStrictNonDomain)` — the stdlib
+  default sends a host-only cookie to subdomains. A `-H 'Cookie: …'` *seeds*
+  the jar (host-only, path `/`, `Secure` on an https target), because left as
+  a header it switches the stdlib jar off. **Pairs are kept, spelling is not**:
+  `a=1;b=2` goes out as `a=1; b=2`. The human ruled byte-identity out for the
+  CLI — a tester who needs exact bytes gets a raw-request input someday, not
+  a jar that refuses to normalise. Only a repeated name, which a jar cannot
+  hold, falls back to the header sent as given with no jar, one stderr line,
+  and `Run.cookie_verbatim`. Nothing new is analysed: intermediate hops'
+  cookies are sent, not judged, until `--all-hops`.
+- **A redirect changes the method as a browser does, not as urllib does.**
+  `live.redirect_method()` is Fetch's HTTP-redirect fetch, read in all three
+  engines (Chromium `ComputeMethodForRedirect()`, Firefox
+  `ShouldRewriteRedirectToGET()`, WebKit `shouldUseGet()`): a 303 makes
+  everything but HEAD a GET, a 301/302 makes POST a GET, everything else keeps
+  its method, 307/308 always. urllib differs both ways — it turns HEAD into
+  GET (3.12), and refuses PUT/DELETE on 301–303 and anything but GET/HEAD on
+  307/308 — so `_Chain` builds the next request itself instead of calling
+  `super()`. The request-body headers (`Content-Type`, `-Encoding`,
+  `-Language`, `-Location`, `-Length`) go only when the method changes. The
+  record, `source.method` and the raw request line name the method sent last
+  (`sent.get_method()`), never `-X` blindly. Decided 2026-12-15 by the human:
+  "we don't need to blindly follow the stdlib". Browsers also strip
+  `Authorization` on redirect — Fetch on a cross-origin one, WebKit on every
+  one — which was put to the human the same day and did not move the
+  https → http-only rule above.
+- **A 4xx or 5xx final status prints a stderr hint**, beside the existing 429
+  / 503 Retry-After note (`commands._status_note()`). Never a gate, never in a
+  document, never the exit code.
+
+`tests/loopback.pem` is a self-signed certificate for `127.0.0.1`, checked in
+so the downgrade test needs no `openssl` at test time. Clients fetch with
+`insecure=True`, so its expiry and name never matter; the key protects nothing.
+
 ### The run envelope, and the three schema questions it answers
 
 ```json
@@ -508,6 +561,10 @@ the document and label it "not part of the schema"; that hack is gone.
 from `run.without_blobs()` with `raw`/`fidelity` removed and an emptied
 `request` block deleted. The run document itself is never altered — the copy
 is what lets `-oA` hand the full document to every writer in turn.
+**A hop may carry `withheld`**, the count of `-H` headers dropped on an
+https → http redirect, written only when non-zero, as `refused` is written
+only when it applies. A count, never the names. Additive, so `schema` stayed
+1. SARIF carries it unchanged, since `properties.hops` is `source.hops`.
 
 **`source.kind` is the discriminator, and it is where the next input format
 slots in.** A HAR result reads `{"kind": "har", "file": ..., "entry": 12, ...}`
@@ -1030,8 +1087,9 @@ broken by an agent that had read the section and filed it under taste.
 
 ## Parked, with intent to do
 
-- **The Mozilla Observatory comparison, 2026-12-15: seven changes agreed and
-  not yet built, four ideas parked.** The design, with the four decisions it
+- **The Mozilla Observatory comparison, 2026-12-15: seven changes agreed —
+  the three CLI ones built the same day (see **The CLI**), the four analyser
+  ones not yet — and four ideas parked.** The design, with the four decisions it
   needed and the facts still to verify, is
   `docs/designs/2026-12-15-observatory-ports.md`; what follows is the summary. `security/mdn-http-observatory` was read
   end to end and its cases run through this analyser; the reference section
@@ -1039,23 +1097,7 @@ broken by an agent that had read the section and filed it under taste.
   branch **online** on that date (no checkout was on disk), so every line
   number is a date stamp — re-find the function, not the line.
 
-  Agreed, in the order they should land:
-  - **`-H` headers follow a redirect into plaintext (CLI).** urllib's
-    `HTTPRedirectHandler.redirect_request` copies every request header except
-    `Content-Length`/`Content-Type`, and `scope` matches hostname only, so
-    `-H 'Authorization: …'` rides an in-scope https→http redirect in cleartext.
-    Read from urllib's source, not reproduced live. Observatory's guard is
-    `--send-headers-over-http`, off by default. Simple fix or lower priority.
-  - **No cookie jar across a redirect chain (CLI).** Nothing in `cli/` holds
-    one, so a cookie set on one hop is not sent on the next, and an app that
-    sets-then-redirects loops or lands the scan on an error page — the wrong
-    response gets analysed. Fetch correctness, one jar per target chain so
-    targets stay independent. *Analysing* the intermediate hops' cookies is
-    `--all-hops` and stays parked. Two stdlib traps, both tested: the default
-    `CookiePolicy` sends a host-only cookie to subdomains (use
-    `DomainStrictNonDomain`), and a `-H 'Cookie: …'` header silently switches
-    the jar off — so the header *seeds* the jar instead, falling back to the
-    verbatim header only when a repeated cookie name would not survive.
+  Agreed and not yet built, in the order they should land:
   - **`script-src https://*` is a false negative.** `csp-wildcard` matches a
     bare `*` only. A scheme-qualified wildcard host is every host on that
     scheme in both engines: Firefox `nsCSPHostSrc::permits`
@@ -1139,9 +1181,6 @@ broken by an agent that had read the section and filed it under taste.
     decides. No HSTS is today's behaviour. The finding is never dropped and
     `data` says what mitigated it. Cross-header, so `response.py`. Observatory
     softens on any passing HSTS, which is the version not to copy.
-  - **A terminal hint when the final status is 4xx/5xx (CLI).** Not a gate —
-    see the status ruling under **Deliberately decided** — just a line saying
-    the page scanned may not be the one meant.
 
   Parked:
   - **An http→https redirection check.** Designed and parked the same day, on
@@ -2108,7 +2147,10 @@ replacing `cli/exchange.py`, `cli/sarif.py` the newest). `__init__.py` exports t
 **CLI:** `hst` ships the `scan` and `explain` verbs over 11 modules in `cli/`,
 standard library only, writing three formats: `text`, `json` and `sarif`
 (SARIF 2.1.0, `docs/designs/2026-09-10-sarif-output.md`; one rule per code,
-`webRequests`/`webResponses` cached once per target). Reserved and documented
+`webRequests`/`webResponses` cached once per target). Since 2026-12-15 the
+fetch withholds `-H` headers on an https → http redirect
+(`--send-headers-over-http` opts out), keeps one cookie jar per target, and
+hints on a 4xx/5xx final status. Reserved and documented
 but not implemented: the `read` verb and its file parsers, `--probe`,
 `--all-hops`, `--include-report-only`, `--unknown-headers`, `--retry`, scope
 exclusions, `-d/--data`, `--ignore-cookie`, and the `ndjson` output format —
@@ -2120,10 +2162,13 @@ the long-form descriptions to land with the SARIF writer's `fullDescription`
 field removed the only thing a verbosity switch would have gated — do not
 reserve one now.
 
-**Tests:** 958 passing across 576 test functions, 162 of them CLI. `ruff check`
-clean. No test touches the network, with one deliberate exception: the redirect-
-limit test binds a loopback `http.server` on an ephemeral port, because urllib's
-own redirect bookkeeping cannot be tested any other way.
+**Tests:** 1019 passing across 609 test functions, 195 of them CLI. `ruff check`
+clean. No test touches the network, with one deliberate exception: loopback
+`http.server`s on ephemeral ports — the redirect-limit test, and since
+2026-12-15 the downgrade, cookie-jar and request-record tests through
+`_serve()` in `tests/test_cli_live.py`, one of them over TLS — because urllib's
+own redirect and cookie bookkeeping cannot be tested any other way, and a
+recording server is the only way to assert a header was *not* sent.
 
 `pyproject.toml` declares two console scripts (`hst` and `http-security-test`,
 both `http_security_test.cli:main`) and `hstspreload` as the optional
