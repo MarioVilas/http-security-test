@@ -1032,7 +1032,7 @@ broken by an agent that had read the section and filed it under taste.
 
 - **The Mozilla Observatory comparison, 2026-12-15: seven changes agreed and
   not yet built, four ideas parked.** The design, with the four decisions it
-  needed, the one still open and the facts still to verify, is
+  needed and the facts still to verify, is
   `docs/designs/2026-12-15-observatory-ports.md`; what follows is the summary. `security/mdn-http-observatory` was read
   end to end and its cases run through this analyser; the reference section
   has the entry. Browser citations below were read from each engine's `main`
@@ -1073,7 +1073,17 @@ broken by an agent that had read the section and filed it under taste.
     `frame-ancestors https://*` passes as a restriction *and* earns the
     `xfo-missing` suppression, which is agreed and lands with this fix; and a
     nonce or hash exempts `csp-plain-scheme` where only `'strict-dynamic'`
-    should, which is undecided until the 90 affected corpus values are read.
+    should. That one was then measured and read in both engines: 88 domains
+    gain the claim, every one a real bypass, none going from silence to an
+    `error`; narrowing is agreed and lands with this fix. The lesson
+    worth keeping: **a nonce or hash switches off `'unsafe-inline'`, only
+    `'strict-dynamic'` switches off the allowlist**, and
+    `_ignores_unsafe_inline()` answers the first question only. Three more
+    gaps surfaced and are in the design doc, unscoped: `script-src` is judged
+    as if `script-src-elem` did not exist; a nonce that does not parse
+    (`'nonce-'`, or one with a character outside base64) still excuses
+    `'unsafe-inline'`, though both engines reject it; the combiner keys a
+    claim by the directive it was written in.
   - **`rp-missing` drops to `note`, and `no-referrer-when-downgrade` earns a
     code.** All three engines default to `strict-origin-when-cross-origin`:
     Chromium `ReferrerUtils::GetDefaultNetReferrerPolicy()` returns

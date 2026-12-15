@@ -2,8 +2,8 @@
 
 2026-12-15. Status: design agreed, nothing implemented. The four decisions it
 needed are recorded at the end. The corpus measurement then found two
-neighbouring false negatives, described at the end of section 4: one was
-taken into item 4, and one is still open pending a second measurement. Two
+neighbouring false negatives, described at the end of section 4, and both
+were taken into item 4. No decision is open. Two
 facts are still unverified, both live reproductions.
 
 Written on a machine without the reference tree. The browser citations in
@@ -268,8 +268,7 @@ values, 43 476 domains.
 ### Two neighbours the measurement found
 
 Neither was in the original scope. Both are the same shape of bug as this
-section and both were reproduced here. The first is now part of item 4; the
-second is the open decision at the end.
+section and both were reproduced here. Both are now part of item 4.
 
 **`frame-ancestors https://*` passes as a restriction.** 
 `csp-frame-ancestors-wildcard` and `_restricts_framing()` both test
@@ -283,11 +282,77 @@ host-part test, used by both.
 **`csp-plain-scheme` is exempted by a nonce or a hash, not only by
 `'strict-dynamic'`.** The exemption calls `_ignores_unsafe_inline(sources,
 True)`, which is true for any of the three, while the comment beside it gives
-the reason for one: "'strict-dynamic' makes the allowlist inert". A nonce
-without `'strict-dynamic'` leaves the allowlist working, so `script-src
-'nonce-…' https:` allows every https host and reports nothing. 90 values on 91
-domains. This one turns silence into an `error` on policies that may have no
-other finding, so those 90 need reading before it ships.
+the reason for one: "'strict-dynamic' makes the allowlist inert". That helper
+answers a different question. A nonce or hash switches off `'unsafe-inline'`;
+only `'strict-dynamic'` switches off the allowlist. So `script-src 'nonce-…'
+https:` allows every https host and reports nothing.
+
+Both engines confirm it, read by the second session:
+
+- Chromium, the tail of `CheckSource()` in `csp_directive_list.cc`: a
+  source-list match is returned as allowed unless `CheckDynamic()`, which is
+  `allow_dynamic` and nothing else.
+- Firefox, `nsCSPDirective::permits` (`nsCSPUtils.cpp`): the
+  `hasStrictDynamicKeyword` branch returns either way, so the source loop is
+  reached only without it. `MaybeWarnAboutIgnoredSources` in the parser warns
+  about ignored host and scheme sources only under `'strict-dynamic'`.
+- `data:` is not a special case. Web Platform Tests'
+  `securitypolicyviolation/source-file-data-scheme.html` runs a `data:` script
+  with no nonce under `script-src 'nonce-abc' data:` and expects it to execute.
+
+**Measured**, the narrowed rule swapped in and each domain's lines combined:
+
+| | domains |
+| --- | --- |
+| gain a `csp-plain-scheme` claim | 88 of 43 476 |
+| of those, already carrying an `error` | 51 |
+| of those, moving from `warning` to `error` | 37 |
+| moving from nothing above `note` to `error` | 0 |
+
+- **No correct configuration is caught.** All 88 send one policy in one header.
+  Google's strict-CSP pattern carries `'strict-dynamic'` and stays exempt; the
+  three domains with that pattern *minus* `'strict-dynamic'` have a live
+  `https:` fallback and are true positives.
+- **`data:` and `https:` are not treated differently.** 45 domains by `https:`
+  alone, 36 by `data:` alone. `data:` is the stronger case, since it costs an
+  attacker no hosting.
+- **The 37 are few templates, not 37 opinions.** Ten are one Broadcom template
+  (vmware, symantec, ca.com, …), and four more pairs share one each.
+- **Two domains are a near false positive**, fkpscorpio.com and southside.de:
+  their `script-src-elem` carries `'strict-dynamic'` and their `script-src`
+  does not, so in a current browser the `script-src` list governs no fetch.
+  That is an existing modelling gap this change merely reaches, recorded below.
+
+The earlier census said 90 values on 91 domains. The difference is structural:
+two already earn the claim through `object-src`'s fallback to `default-src`,
+which was never exempt, and one is closed by a second policy.
+
+### Three gaps found on the way, not in scope
+
+Each exists today and none is caused by anything here.
+
+- **`script-src` is judged as if `script-src-elem` did not exist.** Where a
+  policy sets `-elem` (and `worker-src`), `script-src` decides nothing in a
+  browser that knows them — BCD: Chrome 75, Firefox 108, Safari 15.4 — and a
+  finding on it describes only older browsers. Applies with or without a nonce.
+- **A nonce that does not parse still counts as one.** `_ignores_unsafe_inline()`
+  tests the `'nonce-` prefix and nothing after it. Both engines require a
+  base64 value with at least one character: Chromium's `ParseNonce()` calls
+  `IsBase64()`, which opens `if (expression.empty()) return false;`
+  (`content_security_policy.cc`); Firefox's `nsCSPParser::nonceSource()` calls
+  `isValidBase64Value()`, "Must have at least one character aside from any =".
+  Both also reject any character outside the base64 alphabets. So `'nonce-'`,
+  and `'nonce-ab!cd'`, are not nonces in a browser, `'unsafe-inline'` beside
+  them is live, and here they excuse `csp-unsafe-inline` — reproduced:
+  `script-src 'self' 'unsafe-inline' 'nonce-'` reports `csp-nonce-weak`, a
+  `warning`, and no `csp-unsafe-inline`, the `error` that is true of it; a
+  nonce with `!` and `$` in it does the same. One domain in the corpus has the
+  empty form (calyxinstitute.org); the malformed form was not counted. Hash
+  sources go through the same validators and were not tested here.
+- **The combiner keys a claim by the directive the source was written in.** Two
+  policies that both allow https script, one through `script-src` and one
+  through `default-src`, do not intersect on `script-src`. Cosmetic in the one
+  case found.
 
 ## 5. Referrer-Policy
 
@@ -428,7 +493,7 @@ Two independent groups; within each, the order given.
 1. **Fetch**: items 1, 2, 3. Items 1 and 2 share the "last request built"
    mechanism, so they land together.
 2. **Rules**: 6, 5, 4, 7. Smallest first. Nothing in this group is waiting on
-   a verification any more. The `csp-plain-scheme` exemption waits on O1.
+   a verification any more.
 
 ## Testing
 
@@ -484,6 +549,11 @@ And one more the same day, after the corpus measurement:
 - **`frame-ancestors https://*` is fixed with item 4.** It is the same
   host-part test, and parking it would ship a helper two other call sites
   visibly need.
+- **The `csp-plain-scheme` exemption narrows to `'strict-dynamic'`, with item
+  4.** Not as a later change: the reason to wait was that the affected values
+  had not been read, and they have. The two near-false-positive domains are
+  left as they fall; excusing `script-src` when `script-src-elem` is set is a
+  separate design.
 
 ## Verified, with sources
 
@@ -513,19 +583,15 @@ Read or measured by the second session, on disk:
 | `in_hsts_preload()` on a subdomain | `hstspreload/__init__.py`, checked against Chromium's `transport_security_state_static.json` |
 | Prevalence of every wildcard spelling | OWASP `data.db`, through `_analyze_csp_all` |
 | `frame-ancestors https://*` earns the `xfo-missing` suppression; a nonce exempts `csp-plain-scheme` | run against this package, 2026-12-15 |
+| Only `'strict-dynamic'` disables the source allowlist | Chromium `csp_directive_list.cc`, `CheckSource()`; Firefox `nsCSPUtils.cpp`, `nsCSPDirective::permits` |
+| A `data:` script runs beside a nonce | WPT `content-security-policy/securitypolicyviolation/source-file-data-scheme.html` |
+| Prevalence of the narrowed exemption | OWASP `data.db`, through `_analyze_csp_all` |
+| A nonce needs a non-empty base64 value | Chromium `content_security_policy.cc`, `ParseNonce()` and `IsBase64()`; Firefox `nsCSPParser.cpp`, `nonceSource()` and `isValidBase64Value()`; read online 2026-12-15 |
 
 ## Open
 
-Found by the measurement, after the first four were decided. The human's call;
-the recommendation is first.
-
-**O1. Narrow the `csp-plain-scheme` exemption to `'strict-dynamic'`?**
-- *Recommended:* yes, but as its own change after the 90 affected values have
-  been read, because it is the only change here that can put an `error` on a
-  policy with no other finding.
-- Fold it into item 4 now. One pass over `csp.py` instead of two.
-- Leave it. The false negative stays, with a comment that says something the
-  code does not do.
+Nothing. The last decision, narrowing the `csp-plain-scheme` exemption with
+item 4, is recorded under *Decided*.
 
 ## Not verified
 
