@@ -1030,8 +1030,10 @@ broken by an agent that had read the section and filed it under taste.
 
 ## Parked, with intent to do
 
-- **The Mozilla Observatory comparison, 2026-12-15: eight changes agreed and
-  not yet built, three ideas parked.** `security/mdn-http-observatory` was read
+- **The Mozilla Observatory comparison, 2026-12-15: seven changes agreed and
+  not yet built, four ideas parked.** The design, with the four decisions it
+  needed and the six facts still to verify, is
+  `docs/designs/2026-12-15-observatory-ports.md`; what follows is the summary. `security/mdn-http-observatory` was read
   end to end and its cases run through this analyser; the reference section
   has the entry. Browser citations below were read from each engine's `main`
   branch **online** on that date (no checkout was on disk), so every line
@@ -1049,7 +1051,11 @@ broken by an agent that had read the section and filed it under taste.
     sets-then-redirects loops or lands the scan on an error page — the wrong
     response gets analysed. Fetch correctness, one jar per target chain so
     targets stay independent. *Analysing* the intermediate hops' cookies is
-    `--all-hops` and stays parked.
+    `--all-hops` and stays parked. Two stdlib traps, both tested: the default
+    `CookiePolicy` sends a host-only cookie to subdomains (use
+    `DomainStrictNonDomain`), and a `-H 'Cookie: …'` header silently switches
+    the jar off — so the header *seeds* the jar instead, falling back to the
+    verbatim header only when a repeated cookie name would not survive.
   - **`script-src https://*` is a false negative.** `csp-wildcard` matches a
     bare `*` only. A scheme-qualified wildcard host is every host on that
     scheme in both engines: Firefox `nsCSPHostSrc::permits`
@@ -1097,16 +1103,20 @@ broken by an agent that had read the section and filed it under taste.
     decides. No HSTS is today's behaviour. The finding is never dropped and
     `data` says what mitigated it. Cross-header, so `response.py`. Observatory
     softens on any passing HSTS, which is the version not to copy.
-  - **An http→https redirection check.** Run-level, over hops already
-    recorded, needing one extra `http://` fetch: no redirect; final hop not
-    https; first hop http→http; first hop to https on a *different* host, so
-    the original host never sets HSTS; all excused when every hop is
-    preloaded. Sibling of `--all-hops`.
   - **A terminal hint when the final status is 4xx/5xx (CLI).** Not a gate —
     see the status ruling under **Deliberately decided** — just a line saying
     the page scanned may not be the one meant.
 
   Parked:
+  - **An http→https redirection check.** Designed and parked the same day, on
+    scope: its findings name `Location`, which no inventory table carries, and
+    that is the recorded trigger for the seventh inventory key — a schema
+    change for its own session. The design doc keeps it whole. Its shape:
+    three rules that read *one* exchange (a redirect to plaintext, an upgrade
+    that lands on a different host so the original never sets HSTS, a 2xx over
+    plaintext), so the analyser needs no chain and `--all-hops` gets them per
+    hop; and one extra request, `--probe plaintext`, opt-in, whose refusal
+    must not exit 3.
   - **HSTS on a connection with certificate errors.** Chromium's
     `ProcessStrictTransportSecurityHeader` (`net/url_request/`
     `url_request_http_job.cc`) returns before reading the header when
