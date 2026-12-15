@@ -14,7 +14,7 @@
 
 - **Standard library only.** No new runtime dependency, not even an optional one.
 - **No test may touch the network.** Not for URL validation, not ever.
-- **No test may depend on `/home/crapula/ref` or `tmp/`.** Those are used by one-off generator steps whose *output* is committed; the suite must pass on a clean clone.
+- **No test may depend on `./ref` or `tmp/`.** Those are used by one-off generator steps whose *output* is committed; the suite must pass on a clean clone.
 - **GPL-3.0-or-later notice** at the top of every new source file, copied verbatim from `http_security_test/findings.py:1-18`.
 - **`ruff check` stays clean.** Do not run `ruff format`; the human owns formatting.
 - **Never run a git command that writes. Leave your work uncommitted.** A `PreToolUse` hook denies every git verb outside a read-only allowlist and it will stop you — that is the repository's rule, working as designed, not a misconfiguration to route around. `add`, `commit`, `push`, `stash`, `branch`, `merge`, `rebase`, `checkout -- <path>`, `restore`, `reset`, `clean`: all denied. Reading is always fine (`show`, `log`, `diff`, `status`, `rev-parse`). The controller snapshots your files for review after each task, and the human owns every commit in this repository.
@@ -225,7 +225,7 @@ ______________________________________________________________________
 
 - [ ] **Step 1: Generate the three source collections**
 
-One-off, needs `/home/crapula/ref`. The *output* is committed; the suite never re-runs this.
+One-off, needs `./ref`. The *output* is committed; the suite never re-runs this.
 
 ```bash
 python3 - <<'PYEOF'
@@ -240,7 +240,7 @@ allh = sorted(({f.header for f in T._every_finding_headers_can_emit()} - {"x-fra
               | set(SECURITY_HEADERS) | set(REPORTING_HEADERS) | set(CORS_HEADERS)
               | set(DEPRECATED_HEADERS) | set(CACHE_HEADERS))
 mdn = {}
-for p in glob.glob("/home/crapula/ref/documentation/browser-compat-data/http/headers/*.json"):
+for p in glob.glob("./ref/documentation/browser-compat-data/http/headers/*.json"):
     for n, b in json.load(open(p)).get("http", {}).get("headers", {}).items():
         u = b.get("__compat", {}).get("mdn_url")
         if u:
@@ -249,7 +249,7 @@ PAT = "https://developer.mozilla.org/docs/Web/HTTP/Reference/Headers/%s"
 SPEC = ("Public-Key-Pins", "Public-Key-Pins-Report-Only", "P3P")
 M = [h for h in allh if mdn.get(h) == PAT % h]
 D = [h for h in allh if h not in M and h not in SPEC]
-assert all(os.path.exists("/home/crapula/ref/documentation/http.dev/" + h.lower()) for h in D), D
+assert all(os.path.exists("./ref/documentation/http.dev/" + h.lower()) for h in D), D
 print("total %d  _MDN %d  _SPEC %d  _HTTP_DEV %d" % (len(allh), len(M), len(SPEC), len(D)))
 for label, names in (("_MDN", M), ("_HTTP_DEV", D)):
     print("\n%s = (" % label)

@@ -7,7 +7,7 @@ Design notes for the two items accepted from the 2026-08-16 source review.
 ground-truth claim below has been re-verified against a third engine; two
 details changed and one conclusion reversed, all marked *Chromium* in place.
 
-**Revision 3, 2026-08-17.** W3C spec extracts (`/home/crapula/ref/w3c/webref`,
+**Revision 3, 2026-08-17.** W3C spec extracts (`./ref/w3c/webref`,
 `browser-specs`) arrived and settled three things this document had reasoned
 about from implementations alone. Five changes since revision 2:
 

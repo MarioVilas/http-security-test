@@ -562,7 +562,7 @@ consequences: xss -- Cross-site scripting (CWE-79, CAPEC-63)
   for a name neither source covers, exercised with a synthetic name since no
   real header currently reaches it. **No fetching, in any test, ever.**
 - The BCD agreement above is a **one-off verification recorded here, not a
-  test**: the suite must not depend on `/home/crapula/ref` existing. Re-run it
+  test**: the suite must not depend on `./ref` existing. Re-run it
   by hand if MDN restructures.
 - `tests/cli_terminal_snapshot.txt` and `tests/rendered_messages.txt` regenerate
   deliberately, and the diff gets read.
@@ -599,6 +599,6 @@ Three facts cost a corpus query each and should not be re-derived:
   matching was wrong three times in a dozen here.
 
 Also worth recording: the CWE corpus lives at `tmp/cwec_v4.20.xml`, gitignored
-at `.gitignore:32` and outside `/home/crapula/ref` because no reliable upstream
+at `.gitignore:32` and outside `./ref` because no reliable upstream
 repository of CWE was found. CAPEC is in the corpus proper, at
 `ref/documentation/cti/capec/2.1/stix-capec.json`.

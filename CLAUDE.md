@@ -684,7 +684,7 @@ broken by an agent that had read the section and filed it under taste.
   rule that lives only in prose is read by exactly the agents that were going
   to follow it anyway.
 
-- **Never maintain `/home/crapula/ref`.** The human has their own tooling for
+- **Never maintain `./ref`.** The human has their own tooling for
   that whole tree — no syncing, fetching, updating, pruning or cleanup, and no
   state-changing git command in any checkout under it. Read it; that is all. The
   reference section repeats this where the sync sources are recorded.
@@ -1165,7 +1165,7 @@ broken by an agent that had read the section and filed it under taste.
 ## Reference material on disk
 
 For reading and analysis only, do not copy. They live at
-`/home/crapula/ref/<category>/<repo>`, the subdirectory naming the kind of
+`./ref/<category>/<repo>`, the subdirectory naming the kind of
 material: `documentation`, `security`, `burp`, `cookie_security`, `w3c`,
 `web_browsers`, `web_servers`, `web_app_servers`, `operating_systems`. All
 git checkouts except `web_browsers/lynx2.9.3`, which is an unpacked tarball, so
@@ -1175,7 +1175,7 @@ git checkouts except `web_browsers/lynx2.9.3`, which is an unpacked tarball, so
 and an agent does no maintenance on it — ever.** That means no writes, and also
 no `rsync`, no fetching or updating a checkout, no pruning, no cleanup of files
 that look stray, and no git command that changes state anywhere under
-`/home/crapula/ref`. Sizes, staleness and what is or is not mirrored are not
+`./ref`. Sizes, staleness and what is or is not mirrored are not
 problems to fix here; if something needed is missing, say so and stop. Where a
 sync source is documented below it is recorded so the *fact* is checkable, not
 as a task to run.
@@ -1218,7 +1218,7 @@ rulings above.
   only**, so useless to read programmatically. Use the database instead:
 
 - `subprojects/data/data.db` — **the real-world corpus, and the most valuable
-  single file in `/home/crapula/ref`.** 79 MB of SQLite, fetched by hand from
+  single file in `./ref`.** 79 MB of SQLite, fetched by hand from
   the project's GitHub Release assets (CI generates it, local generation does
   not work). One table and it holds raw *values*, not just counts:
 
@@ -1561,7 +1561,7 @@ only one of the two that records flags, partial implementations and
 know about it. It is an unpacked HTML scrape of http.dev, like
 `web_browsers/lynx2.9.3` is an unpacked tarball, so `pull.sh` reports it
 `skipped (not a git repository)` and any `git` command run *inside* it walks up
-and answers about the git-mirror repo at the root of `/home/crapula/ref` —
+and answers about the git-mirror repo at the root of `./ref` —
 which looks alarmingly like a mirror pointing at the wrong origin, and is not.
 Surveyed 2026-08-21. 506 files, no extensions: 138 status-code pages and 365
 non-numeric ones, mostly one per header name with a few topic pages
@@ -1814,7 +1814,7 @@ moment the question is per-directive or per-value.
 
 ### Everything else — assume it is not interesting
 
-`/home/crapula/ref` holds far more than the whitelist above: **153 repositories
+`./ref` holds far more than the whitelist above: **153 repositories
 and unpacked trees across ten categories**, of which 35 GB is operating-system
 source, a dozen are application servers, seven are cookie tools and **80 are
 Burp extensions** — and only the dozen or so named above touch a header value
@@ -1835,7 +1835,7 @@ clones surveyed then are stamped 2026-08-12 to 2026-08-21, so anything later is
 an addition. Treat it as a hint rather than proof — a directory is restamped
 whenever a top-level entry appears or disappears, so an upstream that added a
 file will look new. **Do not look for a manifest.** A `research.tsv` may or may
-not be sitting at the root of `/home/crapula/ref`; it was written once to
+not be sitting at the root of `./ref`; it was written once to
 exercise `export.sh`, it is not maintained and is expected to be deleted, and
 reading it as an inventory would under-report the tree by 70 repositories. When
 the mtime is ambiguous, ask rather than re-survey 153 repositories.
@@ -1844,7 +1844,7 @@ the mtime is ambiguous, ask rather than re-survey 153 repositories.
 both and a blanket negative here would otherwise say neither is available.**
 CAPEC 2.1 is on disk and in the whitelist above, at
 `documentation/cti/capec/2.1/stix-capec.json`. CWE is not in
-`/home/crapula/ref` at all — no reliable upstream repository of it was found —
+`./ref` at all — no reliable upstream repository of it was found —
 so CWE 4.20 lives as a gitignored scratch download in this project's own tree,
 `tmp/cwec_v4.20.xml`, which this section's read-only rule does not govern
 because it was never part of the reference tree.

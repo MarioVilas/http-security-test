@@ -25,6 +25,9 @@ share/python-wheels/
 .ruff_cache/
 venv/
 
+# Reference material
+ref/
+
 # Claude
 .remember/
 .superpowers/

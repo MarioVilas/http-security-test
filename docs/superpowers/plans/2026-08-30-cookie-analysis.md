@@ -385,7 +385,7 @@ Read only; do not copy it, and note it implements **none** of the four cookie
 prefixes, so it is a source of parse cases and not of rules.
 
 ```bash
-grep -n -i 'set.cookie' /home/crapula/ref/security/cryptoparser/test/httpx/test_header.py | head -40
+grep -n -i 'set.cookie' ./ref/security/cryptoparser/test/httpx/test_header.py | head -40
 ```
 
 For each distinct `Set-Cookie` value it exercises, run it through
@@ -395,7 +395,7 @@ already cover, as a case in `tests/test_cookies.py` with a comment naming
 where it came from. If everything agrees, add nothing and say so at the
 checkpoint — a corpus that finds no bug is still evidence.
 
-**Do not run any git command in `/home/crapula/ref`.** That tree is read-only:
+**Do not run any git command in `./ref`.** That tree is read-only:
 the human maintains it with their own tooling.
 
 - [ ] **Step 6: Verify the layer rule still holds**
