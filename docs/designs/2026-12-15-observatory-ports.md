@@ -1,10 +1,15 @@
 # What the Observatory comparison changes
 
 2026-12-15. Status: design agreed, nothing implemented. The four decisions it
-needed are recorded at the end. Six facts are still unverified and listed
-under *Not verified*; the prevalence one needs the OWASP corpus, which was not
-on the machine this was written on, and the rest are quicker with the
-reference tree to hand.
+needed are recorded at the end. The corpus measurement then found two
+neighbouring false negatives, described at the end of section 4: one was
+taken into item 4, and one is still open pending a second measurement. Two
+facts are still unverified, both live reproductions.
+
+Written on a machine without the reference tree. The browser citations in
+sections 4 to 6 were first read online; a second session with the tree and the
+OWASP corpus on disk then ran the measurement and the three source checks this
+document had left open. Its results are folded in below and marked as such.
 
 Seven changes that came out of reading `security/mdn-http-observatory` against
 this package. Three are in the CLI's fetch and four are analyser rules. An
@@ -189,8 +194,8 @@ wants to decide for itself.
   goes on to match scheme and port. The grammar comment in `nsCSPParser.cpp`
   is `host-part = "*" / [ "*." ] 1*host-char …`, and the port may also be `*`.
 
-**The rule.** A source whose host-part is exactly `*` is one of two existing
-claims, decided by whether it names a scheme:
+**The rule.** A source whose host-part is exactly `*`, with no path, is one of
+two existing claims, decided by whether it names a scheme:
 
 | Written | Is | Code |
 | --- | --- | --- |
@@ -200,22 +205,89 @@ claims, decided by whether it names a scheme:
 No new code, and that is the point: the combiner's unit is `(code, directive)`,
 and a policy saying `script-src https:` beside one saying `script-src
 https://*` are agreeing about the same claim. A third code would make them two
-claims that never intersect. `csp-plain-scheme` keeps its `'strict-dynamic'`
-exemption and its directive set; its data entry keeps `scheme` as the bare
-scheme and gains `source`, the text as written, so the sentence can quote it.
+claims that never intersect. `csp-plain-scheme` keeps its directive set; its
+data entry keeps `scheme` as the bare scheme and gains `source`, the text as
+written, so the sentence can quote it.
+
+**Only `http` and `https` count as a scheme here.** Two reasons, both from the
+corpus:
+
+- `chrome-extension://*` in `script-src` is a correct configuration on
+  vercel.com, now.sh and nextjs.org (3 values, 8 domains). Reading any scheme
+  as "every host" would rate it `error`.
+- `data://*` is **not** `data:`. Firefox's `nsCSPHostSrc::permits` refuses a
+  `*` host for data, blob and filesystem URLs before it looks at the scheme
+  (`if (aUri->SchemeIs("blob") || aUri->SchemeIs("data") || aUri->SchemeIs("filesystem")) { return false; }`),
+  so it matches nothing there. Chromium's handling was not traced. It appears
+  7 times in the corpus, in `font-src` and `img-src` only.
 
 A wildcard host with a **path** (`https://*/static/`) is left alone. The path
-is a real restriction and the two are not equivalent.
+is a real restriction and the two are not equivalent. Ten values in the corpus
+have one; seven are real paths and three are malformed.
 
 **`base-uri *`.** `csp-wildcard` reads `FETCH_DIRECTIVES` only, so `base-uri *`
 earns nothing while an absent `base-uri` earns a warning. `base-uri` joins the
-directives `csp-wildcard` reads. This one follows from source-list matching and
-was **not** read in an engine; reading it is a task, not an assumption.
+directives `csp-wildcard` reads. Confirmed in both engines by the second
+session: Chromium's `CSPSourceListAllows` (`source_list_directive.cc`) allows
+any http-family URL when `allow_star`, and also the page's own scheme; Firefox
+turns a bare `*` into `nsCSPHostSrc("*")`, whose `permits` returns true for an
+empty scheme. Both drop `data:` and `javascript:` base URLs before the check,
+so `*` admits every base URL that can reach it.
 
-**Not measured.** OWASP's corpus was not on this machine. Before shipping, count
-how many of the 27 222 distinct CSP values gain a finding, and read a sample —
-this is a rule that turns silence into an `error`, which is the direction
-principle 4 is about.
+`csp-wildcard`'s sentence says "allowing content from any origin", which does
+not read right for `base-uri`. The template needs a second wording.
+
+### Measured
+
+Against OWASP's corpus, by swapping the rule into `_analyze_csp` and comparing
+what `_analyze_csp_all` reports before and after, so the numbers are what a
+report would show and not a count of matching strings. 27 222 distinct CSP
+values, 43 476 domains.
+
+| | values | domains |
+| --- | --- | --- |
+| A host-part of `*` that is not the bare `*` | 163 | 187 |
+| of those, without a path | 153 | 177 |
+| gain `csp-plain-scheme` | 24 | 24 |
+| gain `csp-wildcard` from `*:port` or `*:*` | 0 | 0 |
+| gain `csp-wildcard` on `base-uri` | 25 | 29 |
+
+- **Every one of the 24 already earns `csp-unsafe-inline` and
+  `csp-unsafe-eval`.** The change fixes a real false negative and, in this
+  corpus, adds a second `error` to policies that already have one. No correct
+  configuration gains a finding.
+- **The unschemed spellings have no case at all.** `*:443` and `*:*` stay in
+  the rule because both engines parse them, and they need a test case written
+  by hand since the corpus cannot supply one.
+- **Most wildcard hosts sit where neither code looks**: `img-src` 70 values,
+  `frame-src` 40, `connect-src` 30, against `script-src` 31.
+- **`base-uri *` nearly always sits beside `script-src * 'unsafe-inline'`.**
+  Two domains, uoou.cz and uoou.gov.cz, carry a script nonce, which is the case
+  `base-uri` exists to protect.
+
+### Two neighbours the measurement found
+
+Neither was in the original scope. Both are the same shape of bug as this
+section and both were reproduced here. The first is now part of item 4; the
+second is the open decision at the end.
+
+**`frame-ancestors https://*` passes as a restriction.** 
+`csp-frame-ancestors-wildcard` and `_restricts_framing()` both test
+`"*" in sources`. So a page any https origin may frame reports nothing, and it
+*earns the `xfo-missing` suppression* as well: `default-src 'self';
+frame-ancestors https://*` yields neither `csp-frame-ancestors-wildcard` nor
+`xfo-missing`. That is principle 5 failing in the direction it exists to
+prevent. 24 domains in the corpus, plus one `http://*:*`. The fix is the same
+host-part test, used by both.
+
+**`csp-plain-scheme` is exempted by a nonce or a hash, not only by
+`'strict-dynamic'`.** The exemption calls `_ignores_unsafe_inline(sources,
+True)`, which is true for any of the three, while the comment beside it gives
+the reason for one: "'strict-dynamic' makes the allowlist inert". A nonce
+without `'strict-dynamic'` leaves the allowlist working, so `script-src
+'nonce-…' https:` allows every https host and reports nothing. 90 values on 91
+domains. This one turns silence into an `error` on policies that may have no
+other finding, so those 90 need reading before it ships.
 
 ## 5. Referrer-Policy
 
@@ -245,15 +317,31 @@ downgrade.
 `origin` and `origin-when-cross-origin` earn nothing. They send an origin, not
 a URL.
 
-**Both sentences must allow for Firefox.** Firefox ships
-`network.http.referer.disallowCrossSiteRelaxingDefault = true`, whose comment
-says it ignores `unsafe-url`, `no-referrer-when-downgrade` and
-`origin-when-cross-origin` for cross-site requests; a sibling pref exempts
-top-level navigations outside private browsing. So the leak is real in Chromium
-and WebKit and partial in Firefox. The new template says so, and
-`rp-unsafe-url`'s existing one — "leaks the full URL … to third-party origins"
-— is reworded to match. `ReferrerInfo.cpp` was not read; the pref comment is
-the source, and reading the code is a task.
+**Both sentences must allow for Firefox, and say the right thing about it.**
+Read in `ReferrerInfo::ShouldIgnoreLessRestrictedPolicies`
+(`dom/security/ReferrerInfo.cpp`) by the second session. For exactly these
+three policies — `unsafe-url`, `no-referrer-when-downgrade`,
+`origin-when-cross-origin` — Firefox substitutes the default on a cross-site
+request:
+
+| Cross-site request | Normal browsing | Private browsing |
+| --- | --- | --- |
+| Subresources and iframes | policy ignored, origin only | ignored, origin only |
+| Top-level navigation | **honoured, full URL sent** | ignored, origin only |
+
+So the classic leak, a user clicking a link to another site, still happens in
+Firefox in normal browsing. What Firefox trims is subresources and iframes.
+Three more details the sentences must not get wrong:
+
+- The test is **cross-site**, by base domain, not cross-origin. A sibling
+  subdomain gets the full URL in every engine, so `rp-unsafe-url`'s "to
+  third-party origins" is too narrow as well as too broad.
+- A site the user has switched tracking protection off for is exempt.
+- Requests triggered by the system or an extension are exempt.
+
+The new template, and `rp-unsafe-url`'s reworded one, say the full URL goes to
+other sites on navigation in every engine, and on subresource requests outside
+Firefox.
 
 ## 6. X-Frame-Options beside `frame-ancestors`
 
@@ -317,10 +405,21 @@ asked for.
 and knows no sibling header; this is what a sibling makes of it.
 `cookies.evidence_for()` and `_level_from()` are untouched.
 
-**To verify first.** `hstspreload.in_hsts_preload(host)` is documented as true
-for a host under a preloaded parent with `includeSubDomains`. If so, asking it
-about a made-up label under `D` answers "does `D` cover its subdomains" without
-a second API. The package was not installed here, so this is unverified.
+**One call answers the preload question.** Read in `hstspreload/__init__.py`
+by the second session, and checked against all 95 543 `force-https` entries in
+Chromium's `transport_security_state_static.json`: `in_hsts_preload(host)` is
+true for a preloaded host with or without `includeSubDomains`, true for a
+subdomain of one preloaded *with* it, and false for a subdomain of one
+preloaded without. So `in_hsts_preload(D)` alone cannot tell whether `D` covers
+its subtree, and asking about a made-up label under `D` can: it is true exactly
+when `D`, an ancestor of `D`, or `D`'s TLD covers the subtree, and any of those
+covers `D` too. `g.co` and `gmail.com` are true for `D` and false for a label
+under it.
+
+Two things the caller must do: IDNA-encode the `Domain` value, because the
+function raises `UnicodeEncodeError` on non-ASCII input, and strip a leading
+`.`. And one limit to state: the packed list lags Chromium's. One entry of the
+95 543 disagreed, added two days after the installed snapshot.
 
 ## Phasing
 
@@ -328,8 +427,8 @@ Two independent groups; within each, the order given.
 
 1. **Fetch**: items 1, 2, 3. Items 1 and 2 share the "last request built"
    mechanism, so they land together.
-2. **Rules**: 6, 5, 4, 7. Smallest and best-verified first. Item 4 waits on the
-   corpus measurement; item 7 on the `hstspreload` check.
+2. **Rules**: 6, 5, 4, 7. Smallest first. Nothing in this group is waiting on
+   a verification any more. The `csp-plain-scheme` exemption waits on O1.
 
 ## Testing
 
@@ -353,7 +452,12 @@ What is specific here:
   recorded, header for header.
 - **Item 4**: the two-policy case — `script-src https:` beside `script-src
   https://*` — must report one claim, and `'self'` beside either must report
-  none. Plus the corpus diff, old against new, with every changed value read.
+  none. `chrome-extension://*`, `data://*` and `https://*/path/` must each
+  report nothing. `*:443` and `*:*` need hand-written cases. `frame-ancestors
+  https://*` must earn `csp-frame-ancestors-wildcard` and must not suppress
+  `xfo-missing`; `frame-ancestors https://example.com` must do neither. The corpus diff is
+  re-run against the real implementation and must match the 24 and the 25/29
+  measured from the prototype.
 - **Item 6**: `frame-ancestors *` beside `ALLOW-FROM` suppresses the XFO
   finding and keeps `csp-frame-ancestors-wildcard`; a report-only
   `frame-ancestors` suppresses nothing.
@@ -375,6 +479,12 @@ All four on 2026-12-15, by the human, each against a stated alternative.
   above zero, lets a five-minute policy silence a warning on a cookie that
   outlives it.
 
+And one more the same day, after the corpus measurement:
+
+- **`frame-ancestors https://*` is fixed with item 4.** It is the same
+  host-part test, and parking it would ship a helper two other call sites
+  visibly need.
+
 ## Verified, with sources
 
 Read online from `main`, 2026-12-15.
@@ -393,18 +503,38 @@ Read online from `main`, 2026-12-15.
 | The default policy sends a host-only cookie to subdomains; `DomainStrictNonDomain` does not | run against CPython's `http.cookiejar`, 2026-12-15 |
 | A version-0 seeded jar reproduces a `Cookie` header exactly, except a repeated name | same |
 
+Read or measured by the second session, on disk:
+
+| Claim | Source |
+| --- | --- |
+| `base-uri *` allows any base URL | Chromium `source_list_directive.cc`, `CSPSourceListAllows`; Firefox `HTMLSharedElement.cpp` and `nsCSPHostSrc::permits` |
+| A `*` host never matches data, blob or filesystem URLs in Firefox | `dom/security/nsCSPUtils.cpp`, `nsCSPHostSrc::permits` |
+| What Firefox does with a relaxed referrer policy | `dom/security/ReferrerInfo.cpp`, `ShouldIgnoreLessRestrictedPolicies` |
+| `in_hsts_preload()` on a subdomain | `hstspreload/__init__.py`, checked against Chromium's `transport_security_state_static.json` |
+| Prevalence of every wildcard spelling | OWASP `data.db`, through `_analyze_csp_all` |
+| `frame-ancestors https://*` earns the `xfo-missing` suppression; a nonce exempts `csp-plain-scheme` | run against this package, 2026-12-15 |
+
+## Open
+
+Found by the measurement, after the first four were decided. The human's call;
+the recommendation is first.
+
+**O1. Narrow the `csp-plain-scheme` exemption to `'strict-dynamic'`?**
+- *Recommended:* yes, but as its own change after the 90 affected values have
+  been read, because it is the only change here that can put an `error` on a
+  policy with no other finding.
+- Fold it into item 4 now. One pass over `csp.py` instead of two.
+- Leave it. The false negative stays, with a comment that says something the
+  code does not do.
+
 ## Not verified
 
 Each is a task before the item it belongs to.
 
 - Item 1: the header leak, reproduced live against a loopback server.
 - Item 2: an application that actually fails without the jar.
-- Item 4: `base-uri *` in an engine.
-- Item 4: prevalence. How many of the 27 222 distinct CSP values in OWASP's
-  corpus gain a finding, with a sample read.
-- Item 5: Firefox's relaxing-default behaviour in `ReferrerInfo.cpp`, beyond
-  the pref comment.
-- Item 7: `hstspreload.in_hsts_preload()` on a subdomain of a preloaded parent.
+- Item 4: what Chromium does with `data://*`. Only Firefox was read; the rule
+  does not depend on the answer, since `data` is excluded either way.
 
 ## Parked: redirects that do not upgrade
 

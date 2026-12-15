@@ -1032,7 +1032,7 @@ broken by an agent that had read the section and filed it under taste.
 
 - **The Mozilla Observatory comparison, 2026-12-15: seven changes agreed and
   not yet built, four ideas parked.** The design, with the four decisions it
-  needed and the six facts still to verify, is
+  needed, the one still open and the facts still to verify, is
   `docs/designs/2026-12-15-observatory-ports.md`; what follows is the summary. `security/mdn-http-observatory` was read
   end to end and its cases run through this analyser; the reference section
   has the entry. Browser citations below were read from each engine's `main`
@@ -1064,8 +1064,16 @@ broken by an agent that had read the section and filed it under taste.
     (`host-part = "*" / [ "*." ] …`); Chromium `SourceAllowHost()` in
     `csp_source.cc` returns true for `is_host_wildcard` with an empty host, and
     `content_security_policy_unittest.cc` parses `"https://*"` to exactly that.
-    `base-uri *` is silent here too; that one follows from source-list
-    matching and was not separately read in an engine.
+    `base-uri *` is silent here too, and both engines were since read for it.
+    Measured on the corpus: 24 domains gain `csp-plain-scheme`, every one
+    already carrying `csp-unsafe-inline`; 29 gain `csp-wildcard` on
+    `base-uri`. **Only `http` and `https` count** — `chrome-extension://*` is a
+    correct configuration (vercel.com, nextjs.org) and `data://*` matches
+    nothing in Firefox. Two neighbours turned up, both reproduced:
+    `frame-ancestors https://*` passes as a restriction *and* earns the
+    `xfo-missing` suppression, which is agreed and lands with this fix; and a
+    nonce or hash exempts `csp-plain-scheme` where only `'strict-dynamic'`
+    should, which is undecided until the 90 affected corpus values are read.
   - **`rp-missing` drops to `note`, and `no-referrer-when-downgrade` earns a
     code.** All three engines default to `strict-origin-when-cross-origin`:
     Chromium `ReferrerUtils::GetDefaultNetReferrerPolicy()` returns
@@ -1083,7 +1091,10 @@ broken by an agent that had read the section and filed it under taste.
     and `origin-when-cross-origin` for cross-site requests (top-level
     navigations excepted outside private browsing). The new sentence, and
     `rp-unsafe-url`'s existing one, should not claim the leak happens in every
-    engine. `ReferrerInfo.cpp` was not read; the pref comment is the source.
+    engine. `ReferrerInfo.cpp` was since read: Firefox trims subresources and
+    iframes, cross-*site* by base domain, and still honours the policy on a
+    top-level navigation in normal browsing — so the classic click-a-link leak
+    happens in every engine.
   - **XFO defects go quiet beside an *enforcing* `frame-ancestors`.** This is
     the mirror of principle 5's example, and the test is presence, not
     effectiveness: Chromium `AncestorThrottle::EvaluateXFrameOptions`
