@@ -39,7 +39,8 @@ Analyser:
 6. X-Frame-Options defects go quiet beside an enforcing `frame-ancestors`.
 7. HSTS that *covers* a cookie de-escalates `cookie-no-secure` on it.
 
-Code count goes from 119 to 120: `rp-no-referrer-when-downgrade`.
+Code count goes from 119 to 121: `rp-no-referrer-when-downgrade` and
+`csp-invalid-nonce-hash`.
 
 ## What does not, and why
 
@@ -327,28 +328,65 @@ The earlier census said 90 values on 91 domains. The difference is structural:
 two already earn the claim through `object-src`'s fallback to `default-src`,
 which was never exempt, and one is closed by a second policy.
 
-### Three gaps found on the way, not in scope
+### Three gaps found on the way, one of them fixed here
 
-Each exists today and none is caused by anything here.
+Each exists today and none is caused by anything here. The second is fixed
+with item 4; the other two stay out of scope.
 
 - **`script-src` is judged as if `script-src-elem` did not exist.** Where a
   policy sets `-elem` (and `worker-src`), `script-src` decides nothing in a
   browser that knows them — BCD: Chrome 75, Firefox 108, Safari 15.4 — and a
   finding on it describes only older browsers. Applies with or without a nonce.
-- **A nonce that does not parse still counts as one.** `_ignores_unsafe_inline()`
-  tests the `'nonce-` prefix and nothing after it. Both engines require a
-  base64 value with at least one character: Chromium's `ParseNonce()` calls
-  `IsBase64()`, which opens `if (expression.empty()) return false;`
-  (`content_security_policy.cc`); Firefox's `nsCSPParser::nonceSource()` calls
-  `isValidBase64Value()`, "Must have at least one character aside from any =".
-  Both also reject any character outside the base64 alphabets. So `'nonce-'`,
-  and `'nonce-ab!cd'`, are not nonces in a browser, `'unsafe-inline'` beside
-  them is live, and here they excuse `csp-unsafe-inline` — reproduced:
-  `script-src 'self' 'unsafe-inline' 'nonce-'` reports `csp-nonce-weak`, a
-  `warning`, and no `csp-unsafe-inline`, the `error` that is true of it; a
-  nonce with `!` and `$` in it does the same. One domain in the corpus has the
-  empty form (calyxinstitute.org); the malformed form was not counted. Hash
-  sources go through the same validators and were not tested here.
+- **A nonce or hash that does not parse still counts as one.**
+  `_ignores_unsafe_inline()` tests the prefix (`NONCE_HASH_PREFIXES`) and
+  nothing after it. All three engines decide from the *parsed* source list,
+  after dropping what failed: Chromium `AllowAllInline()`
+  (`csp_source_list.cc`) checks `hashes.empty() && nonces.empty()`, Firefox
+  `allowsAllInlineBehavior()` (`nsCSPUtils.cpp`) walks parsed sources, WebKit
+  `allowInline()` (`ContentSecurityPolicySourceList.h`) checks
+  `m_hashes.isEmpty() && m_nonces.isEmpty()`. So a source no engine parses
+  leaves `'unsafe-inline'` live, and here it excuses `csp-unsafe-inline`.
+  - **What every engine rejects.** The rule that ships is wider — one engine
+    dropping a source is enough, see *Decided* — and this is its floor. A nonce:
+    an empty value, a character outside `A-Za-z0-9+/-_=`, a missing closing
+    quote. A hash: an algorithm other than `sha256`/`sha384`/`sha512`, an
+    empty value, a character outside that set, a third trailing `=`, a
+    missing closing quote. Matching is case-insensitive throughout.
+  - **Where they disagree.** WebKit's `parseNonceSource()`
+    takes `=` anywhere and in any number (`'nonce-ab=cd'`), where Chromium
+    `IsBase64()` and Firefox `isValidBase64Value()` allow two, trailing.
+    Firefox keeps a hash string undecoded, so a length of 1 mod 4 passes
+    there; only WebKit rejects a mixed base64/base64url hash; only Chromium
+    accepts `sha-256-` and `ed25519-`. **A wrong-length digest is accepted
+    everywhere** — no engine checks it against the algorithm (WebKit caps at
+    64 bytes) — so `'sha256-<20 bytes>'` is correctly a hash here.
+  - **Reproduced here.** `script-src 'self' 'unsafe-inline' 'nonce-'` reports
+    `csp-nonce-weak`, a `warning`, and no `csp-unsafe-inline`, the `error`
+    that is true of it. `'sha256-'` and `'sha256-ab!cd'` in its place report
+    **nothing at all**: `_is_invalid_keyword()` checks the prefix only, so a
+    malformed hash is quieter than a malformed nonce.
+  - **Measured.** Of 43,476 domains, 16,569 carry a nonce or hash source and
+    two carry one no engine accepts — `'nonce-'` on both. One changes:
+    calyxinstitute.org, `script-src 'self' https: 'unsafe-inline' 'nonce-'`,
+    warning to error. molendatabase.nl has `'nonce-'` without
+    `'unsafe-inline'` and is unaffected. No malformed hash, no nonce only
+    WebKit accepts, no correct configuration caught. Script and style were
+    not reported separately.
+  - **The fix.** One predicate answers "is this a nonce or a hash every
+    browser honours" — the CSP3 grammar, and for a hash a string that is
+    really base64 — and
+    `_ignores_unsafe_inline()` asks it instead of testing the prefix. A source
+    that fails it excuses nothing. It is still not `csp-invalid-keyword`:
+    that code says "read as a hostname", which is not what happens here.
+  - **A new code reports the source itself**, and `csp-nonce-weak` keeps its
+    meaning. Widening was agreed first and reversed the same day:
+    `csp-nonce-weak` says "guessable" and carries `nonces`, and a source
+    browsers drop is not weak but absent, and may be a hash. The malformed
+    hash is silent today. An unsupported algorithm stays with
+    `csp-invalid-keyword`, which already reports `'sha1-…'`. Name, rating and
+    how far the rule reaches are under *Decided*.
+
+  A correctness fix that one site in the corpus would see.
 - **The combiner keys a claim by the directive the source was written in.** Two
   policies that both allow https script, one through `script-src` and one
   through `default-src`, do not intersect on `script-src`. Cosmetic in the one
@@ -520,7 +558,15 @@ What is specific here:
   none. `chrome-extension://*`, `data://*` and `https://*/path/` must each
   report nothing. `*:443` and `*:*` need hand-written cases. `frame-ancestors
   https://*` must earn `csp-frame-ancestors-wildcard` and must not suppress
-  `xfo-missing`; `frame-ancestors https://example.com` must do neither. The corpus diff is
+  `xfo-missing`; `frame-ancestors https://example.com` must do neither.
+  `'nonce-'`, `'nonce-ab!cd'`, `'sha256-'` and `'sha256-ab!cd'` beside
+  `'unsafe-inline'` must each report `csp-unsafe-inline` and an `error`
+  `csp-invalid-nonce-hash`; `'nonce-ab=cd'` and a hash of length 1 mod 4 must
+  report the same pair with the new code at `warning`; a `sha256-` digest of
+  the wrong but decodable length must still excuse `'unsafe-inline'` and
+  report nothing. Across the corpus, calyxinstitute.org must change; any
+  other domain that does is an engine-specific spelling nobody has counted,
+  and each is read by hand. The corpus diff is
   re-run against the real implementation and must match the 24 and the 25/29
   measured from the prototype.
 - **Item 6**: `frame-ancestors *` beside `ALLOW-FROM` suppresses the XFO
@@ -554,6 +600,19 @@ And one more the same day, after the corpus measurement:
   had not been read, and they have. The two near-false-positive domains are
   left as they fall; excusing `script-src` when `script-src-elem` is set is a
   separate design.
+- **A nonce or hash that any engine drops stops excusing `'unsafe-inline'`,
+  with item 4.** Same function. "Only what all three reject" was the first
+  rule and was reversed: a policy open in two engines of three must not pass
+  in silence. The rule is the CSP3 grammar plus real base64 for a hash, so
+  the package holds no table of engines. One domain of 43,476 changes by the
+  all-three floor; the engine-specific spellings were not all counted.
+- **A nonce or hash browsers drop gets a code of its own,
+  `csp-invalid-nonce-hash`.** Widening `csp-nonce-weak` was agreed first and
+  reversed: its sentence and its data key both describe a guessable nonce,
+  which this is not. `data` carries each source with its fault. It is a
+  `warning`, escalated to `error` when no parser can read the source at all
+  (empty, or a character in neither base64 alphabet) — tiered by fault, never
+  by engine. `csp-unsafe-inline` stays `error` in both tiers.
 
 ## Verified, with sources
 
@@ -587,11 +646,64 @@ Read or measured by the second session, on disk:
 | A `data:` script runs beside a nonce | WPT `content-security-policy/securitypolicyviolation/source-file-data-scheme.html` |
 | Prevalence of the narrowed exemption | OWASP `data.db`, through `_analyze_csp_all` |
 | A nonce needs a non-empty base64 value | Chromium `content_security_policy.cc`, `ParseNonce()` and `IsBase64()`; Firefox `nsCSPParser.cpp`, `nonceSource()` and `isValidBase64Value()`; read online 2026-12-15 |
+| What each engine accepts as a nonce and as a hash, and that a rejected one is dropped | Chromium `ParseNonce()`, `ParseUnquotedHash()`, `IsBase64()`; Firefox `isValidBase64Value()`, `ExtractAlgorithmAndHash()`; WebKit `parseNonceSource()` (`ContentSecurityPolicySourceList.cpp`), `parseCryptographicDigest()` (`ResourceCryptographicDigest.cpp`) |
+| Prevalence of a nonce or hash no engine parses | OWASP `data.db`, through `_analyze_csp_all` with `_ignores_unsafe_inline` monkeypatched |
 
 ## Open
 
-Nothing. The last decision, narrowing the `csp-plain-scheme` exemption with
-item 4, is recorded under *Decided*.
+Nothing. Both questions below were decided on 2026-12-15 and are under
+*Decided*; the reasoning is kept here.
+
+**How far the rule reaches (decided).** The engines disagree on four
+spellings, and a source one engine drops leaves `'unsafe-inline'` live in
+that engine:
+
+| Source | Dropped by | CSP3 grammar |
+| --- | --- | --- |
+| nonce with `=` mid-value, or more than two | Chromium, Firefox | invalid |
+| `sha-256-…`, `ed25519-…` | Firefox, WebKit | invalid |
+| hash of length 1 mod 4 | Chromium, WebKit | valid, but no base64 encoder emits it |
+| hash mixing `+/` with `-_` | WebKit | valid, but no base64 encoder emits it |
+
+The grammar was read from the editor's draft on 2026-12-15: `base64-value =
+1*( ALPHA / DIGIT / "+" / "/" / "-" / "_" )*2( "=" )`, `hash-algorithm =
+"sha256" / "sha384" / "sha512"`.
+
+- **Any engine dropping it is enough (recommended).** The excuse for
+  `'unsafe-inline'` is a suppression, and principle 5 asks that it be earned;
+  a nonce Chromium drops has not earned it for Chromium's users. The rule
+  needs no table of engines: the CSP3 grammar, and for a hash a string that
+  is really base64. No correct configuration can fail it — the first two
+  rows are invalid by the spec, the last two cannot be a digest. This
+  replaces "only what every engine rejects" above, which read principle 4
+  the wrong way round.
+- **Only what every engine drops.** Leaves a policy unflagged that is open in
+  two engines of three.
+
+One code either way. A second code for "some browsers" would need the
+per-engine table in the package, which is curated data that ages.
+
+Unmeasured: the corpus count found no nonce only WebKit accepts, and did not
+count the three hash rows.
+
+**Name and rating (decided as proposed).** The human's steer: every engine dropping a
+source may deserve more than some dropping it, and neither may be silent.
+Telling the two apart by engine would be the table. Telling them apart by
+*fault* is not:
+
+- **No parser can read it**: an empty value, or a character that is in
+  neither base64 alphabet. That is a fact about base64, checked in three
+  engines.
+- **Readable, but not what the grammar asks**: misplaced or surplus `=`, a
+  hash whose length or mixed alphabet no encoder produces.
+
+Agreed: `csp-invalid-nonce-hash`, named beside
+`csp-invalid-keyword`; `data` carries each source with its fault; a
+`warning` by default and escalated to `error` for the first kind, through
+`ESCALATABLE`. `csp-unsafe-inline` stays `error` in both, since the policy
+is open to injection for whoever's browser drops the source, and its
+sentence should not claim that is every browser. `sha-256-` and `ed25519-`
+stay with `csp-invalid-keyword`.
 
 ## Not verified
 

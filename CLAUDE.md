@@ -1079,10 +1079,25 @@ broken by an agent that had read the section and filed it under taste.
     worth keeping: **a nonce or hash switches off `'unsafe-inline'`, only
     `'strict-dynamic'` switches off the allowlist**, and
     `_ignores_unsafe_inline()` answers the first question only. Three more
-    gaps surfaced and are in the design doc, unscoped: `script-src` is judged
-    as if `script-src-elem` did not exist; a nonce that does not parse
-    (`'nonce-'`, or one with a character outside base64) still excuses
-    `'unsafe-inline'`, though both engines reject it; the combiner keys a
+    gaps surfaced. One is agreed and lands with this fix: a nonce or hash
+    that does not parse (`'nonce-'`, `'sha256-ab!cd'`) still excuses
+    `'unsafe-inline'`, though all three engines drop it and decide from the
+    parsed list — one domain of 43 476 changes. **One engine dropping a
+    source is enough**: the engines disagree on four spellings (WebKit takes
+    `=` anywhere in a nonce, Firefox does not decode a hash, only Chromium
+    takes `sha-256-`), and a policy open in two engines of three must not
+    pass in silence. The rule is the CSP3 grammar plus real base64 for a
+    hash, so no table of engines lives in the package. A dropped source,
+    which earns no finding at all today when it is a hash, gets a code of
+    its own — widening `csp-nonce-weak` was agreed and reversed the same
+    day, since a dropped source is absent rather than guessable. It is
+    `csp-invalid-nonce-hash`: a `warning`, escalated to `error` when no
+    parser can read the source at all (empty, or a character in neither
+    base64 alphabet), so the tiers follow the fault and never an engine.
+    `csp-unsafe-inline` stays `error` in both. **A wrong-length digest is not malformed**: no engine checks a
+    hash's length against its algorithm, so do not "tidy" that into the
+    rule. The other two are in the design doc, unscoped: `script-src` is
+    judged as if `script-src-elem` did not exist, and the combiner keys a
     claim by the directive it was written in.
   - **`rp-missing` drops to `note`, and `no-referrer-when-downgrade` earns a
     code.** All three engines default to `strict-origin-when-cross-origin`:
