@@ -26,6 +26,7 @@ share/python-wheels/
 venv/
 
 # Reference material
+ref
 ref/
 
 # Claude
