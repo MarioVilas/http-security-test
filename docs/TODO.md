@@ -20,6 +20,7 @@ In no particular order:
 - add parsers for more input file types (burp XML, HAR, maybe more?)
 - add parsers for more output file types (ndjson, maybe more?)
 - add an MCP
+- add a simple usage tutorial (human written, no AI docs)
 
 ## References
 
