@@ -63,7 +63,15 @@ argument applies: the result is what happened, the rule is only its default.
 
 `data` is the machine-readable half of a finding and is always present, empty
 dict included, so a consumer never has to test for the key. `message` is the
-human half and can be left out entirely.
+human half and can be left out entirely. It is a predicate, not a whole
+sentence: its subject is the finding's `header`, so `csp-missing` carries the
+one word "missing" and the sentence a reader wants is `header + ": " + message`
+-- "Content-Security-Policy: missing". Every catalog template is written to
+follow its header this way, which is what lets the text writer give the header
+a column of its own and the SARIF writer prepend it as `message.text`'s
+subject, each from this document alone and neither calling `describe()`. A
+consumer holding only the JSON does the same concatenation; nothing it needs
+is missing from the document.
 
 The `references` block is the reading list for this response, as identifiers
 rather than links: a header name and a CWE identifier both resolve to a stable
@@ -142,6 +150,8 @@ def finding_as_dict(finding, message=True):
     """One finding as plain data.
 
     Pass message=False for a consumer that renders its own prose, or none.
+    `message` is the catalog's predicate and `header` is its subject; the
+    module docstring has the convention.
     """
     row = {
         "header": finding.header,

@@ -586,6 +586,15 @@ versions the wrapper and `tool.version` versions the contents. A consumer
 reading `data` must tolerate a key it does not know; `data` always being
 present already asked that of it.
 
+*Amended 2026-12-17:* `message` inside `report` is a predicate, and `header`
+is its subject. The catalog writes every template to follow its header --
+"present but ...", "missing", or the cookie's own name for a `Set-Cookie`
+finding -- which is what lets `text.py` lay the header out as a column and
+`sarif.py` prepend it to `message.text`, both reading the document alone. A
+JSON consumer wanting the sentence concatenates `header: message` the same
+way. `csp-missing`'s one-word `missing` looked like a token in a JSON file
+until this was written down; nothing in the document was missing.
+
 **`source` carries a `kind` discriminator**, and that is the file-input seam
 appearing in the data. A HAR result reads `{"kind": "har", "file": "capture.har", "entry": 12, "url": ..., "status": 200}` — same slot, different
 facts, nothing restructured. This is why it is not called `exchange` or `http`.

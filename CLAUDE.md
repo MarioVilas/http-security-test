@@ -376,6 +376,17 @@ Decisions inside that shape, each of which had an alternative:
   carrying `FINDING_SEVERITY`.
 - **`data` is always present, `{}` included**, so a consumer never tests for the
   key. `message` can be dropped entirely with `message=False`.
+- **`message` is a predicate whose subject is `header`.** Every catalog
+  template is written to follow the header it is about -- "present but
+  allows ...", "missing", or the cookie's own name under `Set-Cookie` -- so
+  `csp-missing` renders as the one word `missing` and the sentence is
+  `header: message`. That is what lets the text writer lay the header out as a
+  column and the SARIF writer prepend it as `message.text`'s subject, both
+  from the document alone and neither calling `describe()`; a JSON consumer
+  wanting the sentence does the same concatenation. Decided with the catalog
+  split (a835c6b, 2026-08-15) and written down 2026-12-17, after the one-word
+  form was read as a token in a JSON file and taken for drift. Nothing is
+  missing from the document; the rule was missing from the docs.
 - **`inventory()` takes no `secure`.** Principle 2: nothing is withheld from an
   inventory. HSTS is missing on a plaintext response and the inventory says so.
 - **`cookies` is the sixth inventory key, and the only one that is a list of

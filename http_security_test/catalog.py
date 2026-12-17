@@ -40,6 +40,16 @@ The templates use `str.format` field names matching the keys of `data`. A field
 that is a list is joined with commas by default; the handful of codes whose
 sentence cannot be written that way have an entry in `_DISPLAY` instead, which
 is the only place a fragment of a sentence is assembled in code.
+
+**Every template is a predicate, and the finding's header is its subject.**
+"present but allows ...", "missing", or for a `Set-Cookie` finding the cookie's
+own name, each written to follow the header it is about, so that `csp-missing`
+says the one word "missing" and nothing more. The sentence is `header: message`.
+That is what lets the text writer lay the header out as a column and the SARIF
+writer prepend it as the subject, both from the report document alone; a
+consumer holding only the JSON reconstructs the sentence with the same
+concatenation. Decided when the catalog was split out (a835c6b) and written
+down on 2026-12-17, after the one-word form read as a token in a JSON file.
 """
 
 import collections
