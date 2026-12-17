@@ -98,25 +98,32 @@ def all_outputs(prefix):
     return [(fmt.name, prefix + fmt.extension) for fmt in FORMATS.values()]
 
 
-def _write_json(document, stream, blobs):
+def _write_json(document, stream, blobs, messages):
     if not blobs:
         document = run.without_blobs(document)
+    if not messages:
+        document = run.without_messages(document)
     json.dump(document, stream, indent=2)
     stream.write("\n")
 
 
-def _write_text(document, stream, blobs):
+def _write_text(document, stream, blobs, messages):
     # `blobs` is accepted and ignored: the text report renders no raw bytes in
-    # any mode, so there is nothing for the policy to withhold. Uniform
-    # signatures are what let write() dispatch without special-casing.
-    del blobs
+    # any mode, so there is nothing for the policy to withhold. `messages`
+    # likewise: the text report needs the predicate for its header column, so
+    # the sentence always travels. Uniform signatures are what let write()
+    # dispatch without special-casing.
+    del blobs, messages
     # A file is evidence, so it is the complete rendering: no colour, no
     # --min-level floor, inventories and codes included. Terminal flags shape
     # the terminal only.
     stream.write(text.render(document, color=False, quiet=False, codes=True))
 
 
-def _write_sarif(document, stream, blobs):
+def _write_sarif(document, stream, blobs, messages):
+    # SARIF 2.1.0 requires `result.message`, so the sentence always travels
+    # and `messages` is accepted and ignored.
+    del messages
     json.dump(sarif.log(document, blobs=blobs), stream, indent=2)
     stream.write("\n")
 
@@ -124,11 +131,14 @@ def _write_sarif(document, stream, blobs):
 _WRITERS = {"json": _write_json, "text": _write_text, "sarif": _write_sarif}
 
 
-def write(name, document, stream, blobs=True):
+def write(name, document, stream, blobs=True, messages=True):
     """Render the document to an open stream in the named format.
 
     `blobs=False` withholds the base64 raw heads -- what `--raw` controls. It
     is a property of the file being written, not of the run: the document
-    always carries them.
+    always carries them. `messages=False` withholds each finding's `message`
+    the same way -- what `--messages` controls -- and only the json writer
+    reads it: text needs the sentence for its header column and SARIF
+    requires it.
     """
-    _WRITERS[name](document, stream, blobs)
+    _WRITERS[name](document, stream, blobs, messages)

@@ -246,11 +246,11 @@ def do_scan(args, source=None):
     write_failed = False
     for name, path in outputs:
         if path == "-":
-            writers.write(name, document, sys.stdout, blobs=args.raw)
+            writers.write(name, document, sys.stdout, blobs=args.raw, messages=args.messages)
         else:
             try:
                 with open(path, "w", encoding="utf-8") as stream:
-                    writers.write(name, document, stream, blobs=args.raw)
+                    writers.write(name, document, stream, blobs=args.raw, messages=args.messages)
             except OSError as error:
                 print("error: could not write %s: %s" % (path, error), file=sys.stderr)
                 write_failed = True

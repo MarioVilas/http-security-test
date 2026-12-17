@@ -162,3 +162,35 @@ def without_blobs(document):
             if not block:
                 del report[message]
     return stripped
+
+
+def without_messages(document):
+    """The document with every finding's `message` removed.
+
+    `--messages` names an output concern the way `--raw` does: a JSON file is
+    machine input, and the key is a predicate the consumer rebuilds as
+    `header: message` (the catalog's convention), so the json writer drops it
+    unless asked. The stripping belongs here, at write time, and never in
+    the analyser: `report()` keeps its `message=True` default and the run
+    document always carries the sentences, which is what the text and SARIF
+    writers render.
+
+    A deep copy, for the same reason as `without_blobs()`: `-oA` renders one
+    document several times.
+
+    Only findings are touched. A failed result's `failure.message` is the
+    run's own record of what went wrong, not a catalog sentence, and stays.
+    The `request` block is reached too, for the day it carries findings.
+    """
+    stripped = copy.deepcopy(document)
+    for result in stripped.get("results", []):
+        report = result.get("report")
+        if not report:
+            continue
+        for message in ("response", "request"):
+            block = report.get(message)
+            if block is None:
+                continue
+            for finding in block.get("findings", []):
+                finding.pop("message", None)
+    return stripped

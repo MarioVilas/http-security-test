@@ -194,6 +194,66 @@ def test_json_to_stdout_suppresses_the_terminal_report(capsys):
     assert "===" not in out
 
 
+def _findings_of(text_out):
+    return json.loads(text_out)["results"][0]["report"]["response"]["findings"]
+
+
+def test_json_omits_each_finding_message_by_default(capsys):
+    commands.do_scan(
+        parse(["scan", "-j", "https://a.test/"]),
+        source=source_of(ok("https://a.test/", pairs=NO_RP)),
+    )
+    findings = _findings_of(capsys.readouterr().out)
+    assert findings  # NO_RP raises rp-missing, so the line below is not vacuous
+    assert all("message" not in finding for finding in findings)
+
+
+def test_messages_puts_the_sentence_back_in_json(capsys):
+    commands.do_scan(
+        parse(["scan", "-j", "--messages", "https://a.test/"]),
+        source=source_of(ok("https://a.test/", pairs=NO_RP)),
+    )
+    findings = _findings_of(capsys.readouterr().out)
+    assert findings
+    assert all("message" in finding for finding in findings)
+    assert {f["message"] for f in findings if f["code"] == "rp-missing"} == {"missing"}
+
+
+def test_an_explicit_json_stdout_follows_the_same_default(capsys):
+    # -o json:- is the long spelling of -j and goes through the same loop.
+    commands.do_scan(
+        parse(["scan", "-o", "json:-", "https://a.test/"]),
+        source=source_of(ok("https://a.test/", pairs=NO_RP)),
+    )
+    findings = _findings_of(capsys.readouterr().out)
+    assert findings
+    assert all("message" not in finding for finding in findings)
+
+
+def test_output_all_keeps_the_sentence_everywhere_but_json(tmp_path, capsys):
+    # ERRORS, not NO_RP: rp-missing's sentence is the one word "missing",
+    # which the code `rp-missing` and the inventory's `missing:` label also
+    # contain, so an assertion on it passes with the sentence stripped. The
+    # acao-null sentence has a phrase nothing else in a text report carries.
+    phrase = "any sandboxed iframe or data: URL"
+    prefix = str(tmp_path / "run")
+    commands.do_scan(
+        parse(["scan", "-oA", prefix, "https://a.test/"]),
+        source=source_of(ok("https://a.test/", pairs=ERRORS)),
+    )
+    text_file = (tmp_path / "run.txt").read_text(encoding="utf-8")
+    assert "Access-Control-Allow-Origin" in text_file and phrase in text_file
+    sarif_texts = [r["message"]["text"] for r in json.loads((tmp_path / "run.sarif").read_text(encoding="utf-8"))["runs"][0]["results"]]
+    assert any(t.startswith("Access-Control-Allow-Origin: ") and phrase in t for t in sarif_texts)
+    json_findings = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["results"][0]["report"]["response"][
+        "findings"
+    ]
+    assert json_findings
+    assert all("message" not in finding for finding in json_findings)
+    # The terminal is a renderer, not a writer, and never reads the flag.
+    assert phrase in capsys.readouterr().out
+
+
 def test_the_scope_banner_still_prints_with_j(capsys):
     # -j is exactly the mode where nothing else records what the guard was:
     # the run document carries no scope record, and the banner used to be

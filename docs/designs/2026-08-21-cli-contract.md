@@ -197,6 +197,7 @@ stdin, one per line.
 | `--min-level {note,warning,error}`     | `note`               | **new**, terminal only                                                                                                 |
 | `--fail-on {never,note,warning,error}` | `never`              | **new**                                                                                                                |
 | `--raw`                                | off                  | unchanged, scary help text intact                                                                                      |
+| `--messages`                           | off                  | **new, amended 2026-12-17**; include each finding's `message` in `json` output — see *Output*                          |
 
 Reserved on `scan`: `--all-hops`, `--probe LIST`, scope exclusions,
 `--include-report-only`,
@@ -530,6 +531,38 @@ re-run constantly, and nmap made the same call.
 Colour is purely a terminal property. File output is never coloured, so no
 escape sequences leak into evidence, and `--color` never interacts with format
 selection.
+
+*Amended 2026-12-17:* **the `json` writer omits each finding's `message`
+unless `--messages` is given; `text` and `sarif` always carry the sentence.**
+The intent is a per-format default without touching the engine: `report()`
+keeps `message=True`, so nothing the run knows is hidden, and the `json` writer
+strips a deep copy at write time through `run.without_messages()`, exactly as
+`--raw` and `run.without_blobs()` already work for the blobs. The default is a
+property of the format, not of the run. It lives inline in `_write_json`
+beside the blob policy and moves to a field on the `Format` table only when a
+third format wants a say -- the three-implementations rule. The flag is named
+for the key it controls, as `--raw` is.
+
+Why `json` and only `json`: a JSON file is machine input, and its `message` is
+a predicate the consumer rebuilds as `header: message` (see *Key by key*).
+What it cannot rebuild is the sentence with every value rendered -- the
+`_DISPLAY` codes are not plain template fills -- which is why the flag exists
+rather than nothing. `text` needs the predicate for its header column and
+SARIF requires `result.message`, so neither writer reads the flag; both
+already fall back to the code when a finding carries no `message`, written
+against the library's promise that the key is optional. `-j` is `-o json:-`
+and follows the `json` default.
+
+**A `json` file written before this date carries `message`; one written after
+does not.** The library declared the key optional from the first catalog
+commit and what is inside `report` is the library's business, so `schema`
+stays 1 -- but it is a change in default output, and this paragraph is its
+record. Considered and dropped: folding the subject into `message` inside
+`report()`, which makes every JSON message a sentence at the cost of a
+prefix-stripping rule in the text writer and a change to the SARIF writer, for
+what one concatenation already gives; and a `--no-messages` to strip the
+terminal as well, for which there is no consumer -- `-c/--codes` is the
+codes-first terminal.
 
 ## The run document
 

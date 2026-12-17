@@ -126,6 +126,7 @@ files are written alongside it.
 | `-q` / `-c`      | findings only / show each finding's code and data                                      |
 | `--min-level`    | hide lower findings **on the terminal only**; files stay complete                      |
 | `--raw`          | include the raw request and response heads (base64) in output files                    |
+| `--messages`     | include each finding's `message` in JSON output; text and SARIF always carry it        |
 
 The formats are `text`, `json` and `sarif` (SARIF 2.1.0, ready for GitHub code
 scanning and other SARIF viewers).

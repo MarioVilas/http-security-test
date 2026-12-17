@@ -128,3 +128,73 @@ def test_the_document_is_json_serialisable_without_an_encoder():
     hops = (outcome.Hop("https://a/", 302, "https://b/", False, "scope"),)
     document = run.run_document([run.analysed(_facts(hops=hops), REPORT)], "a", "b")
     assert json.loads(json.dumps(document)) == document
+
+
+def _document_with_messages():
+    return {
+        "schema": 1,
+        "results": [
+            {
+                "outcome": "ok",
+                "target": "a.test",
+                "source": {"kind": "live", "url": "https://a.test/", "hops": []},
+                "report": {
+                    "response": {
+                        "findings": [
+                            {
+                                "header": "Referrer-Policy",
+                                "code": "rp-missing",
+                                "level": "note",
+                                "data": {},
+                                "consequences": ["data-disclosure"],
+                                "message": "missing",
+                            }
+                        ],
+                        "inventory": {},
+                        "references": {"headers": [], "taxonomy": []},
+                    },
+                    # Reserved for request analysis; the filter must already reach it.
+                    "request": {
+                        "findings": [
+                            {"header": "Cookie", "code": "x", "level": "note", "data": {}, "consequences": [], "message": "sent"}
+                        ]
+                    },
+                },
+            },
+            {"outcome": "failed", "target": "b.test", "failure": {"kind": "dns", "message": "no such host"}},
+        ],
+    }
+
+
+def test_without_messages_drops_every_finding_message():
+    stripped = run.without_messages(_document_with_messages())
+    finding = stripped["results"][0]["report"]["response"]["findings"][0]
+    assert "message" not in finding
+    assert finding["code"] == "rp-missing"  # everything else survives
+
+
+def test_without_messages_reaches_request_findings_too():
+    stripped = run.without_messages(_document_with_messages())
+    assert "message" not in stripped["results"][0]["report"]["request"]["findings"][0]
+
+
+def test_without_messages_leaves_a_failure_message_alone():
+    # failure.message is the run's own record of what went wrong, not a
+    # catalog sentence; same key name, different thing.
+    stripped = run.without_messages(_document_with_messages())
+    assert stripped["results"][1]["failure"]["message"] == "no such host"
+
+
+def test_without_messages_tolerates_a_finding_that_has_none():
+    # report(message=False) already produces such a document.
+    document = _document_with_messages()
+    del document["results"][0]["report"]["response"]["findings"][0]["message"]
+    run.without_messages(document)  # must not raise
+
+
+def test_without_messages_does_not_mutate_the_document():
+    # -oA renders ONE document N times; a filter that stripped in place would
+    # empty the sentences for every writer after it.
+    document = _document_with_messages()
+    run.without_messages(document)
+    assert document["results"][0]["report"]["response"]["findings"][0]["message"] == "missing"

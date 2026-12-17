@@ -175,6 +175,82 @@ def test_no_writer_leaks_a_blob_when_blobs_are_withheld():
         assert BLOB not in stream.getvalue(), name
 
 
+SENTENCE = "permits the null origin"
+
+
+def _document_with_a_finding():
+    return {
+        "schema": 1,
+        "results": [
+            {
+                "outcome": "ok",
+                "target": "example.com",
+                "source": {"kind": "live", "url": "https://example.com/", "status": 200, "hops": []},
+                "report": {
+                    "response": {
+                        "findings": [
+                            {
+                                "header": "Access-Control-Allow-Origin",
+                                "code": "acao-null",
+                                "level": "error",
+                                "data": {},
+                                "consequences": ["cors-data-theft"],
+                                "message": SENTENCE,
+                            }
+                        ],
+                        "inventory": {},
+                        "references": {"headers": [], "taxonomy": []},
+                    }
+                },
+            }
+        ],
+    }
+
+
+def _only_finding(stream):
+    return json.loads(stream.getvalue())["results"][0]["report"]["response"]["findings"][0]
+
+
+def test_json_writer_withholds_messages_unless_asked():
+    stream = io.StringIO()
+    writers.write("json", _document_with_a_finding(), stream, messages=False)
+    finding = _only_finding(stream)
+    assert "message" not in finding
+    assert finding["code"] == "acao-null"
+
+
+def test_json_writer_keeps_messages_when_asked():
+    stream = io.StringIO()
+    writers.write("json", _document_with_a_finding(), stream, messages=True)
+    assert _only_finding(stream)["message"] == SENTENCE
+
+
+def test_the_writer_itself_defaults_to_the_complete_document():
+    # As with blobs: write() defaults to everything, and the CLI flag's
+    # default is where the json file loses the key.
+    stream = io.StringIO()
+    writers.write("json", _document_with_a_finding(), stream)
+    assert _only_finding(stream)["message"] == SENTENCE
+
+
+def test_every_other_format_carries_the_sentence_whatever_messages_says():
+    # text needs the predicate for its header column; SARIF requires
+    # result.message. Neither reads the flag. Every registered format but
+    # json, so a format added later cannot forget.
+    for name in writers.FORMATS:
+        if name == "json":
+            continue
+        stream = io.StringIO()
+        writers.write(name, _document_with_a_finding(), stream, messages=False)
+        assert SENTENCE in stream.getvalue(), name
+
+
+def test_withholding_messages_does_not_mutate_the_document():
+    document = _document_with_a_finding()
+    writers.write("json", document, io.StringIO(), messages=False)
+    assert document["results"][0]["report"]["response"]["findings"][0]["message"] == SENTENCE
+
+
 def test_text_writer_never_emits_colour():
     document = {
         "results": [

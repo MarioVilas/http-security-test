@@ -637,6 +637,16 @@ the document and label it "not part of the schema"; that hack is gone.
 from `run.without_blobs()` with `raw`/`fidelity` removed and an emptied
 `request` block deleted. The run document itself is never altered — the copy
 is what lets `-oA` hand the full document to every writer in turn.
+**A second, since 2026-12-17:** the `json` writer also drops each finding's
+`message` from that copy (`run.without_messages()`) unless `--messages` is
+given. A JSON file is machine input and the key is a predicate the consumer
+rebuilds as `header: message`; `text` needs it for its header column and
+SARIF requires `result.message`, so neither reads the flag, and both already
+fall back to the code when the key is absent. The default is the format's,
+inline in `_write_json` beside the blob policy, and the engine's
+`message=True` is untouched — nothing the run knows is hidden, only what one
+file would repeat. The design is the dated amendment under *Output* in
+`docs/designs/2026-08-21-cli-contract.md`.
 **A hop may carry `withheld`**, the count of `-H` headers dropped on an
 https → http redirect, written only when non-zero, as `refused` is written
 only when it applies. A count, never the names. Additive, so `schema` stayed
@@ -2374,7 +2384,10 @@ standard library only, writing three formats: `text`, `json` and `sarif`
 `webRequests`/`webResponses` cached once per target). Since 2026-12-15 the
 fetch withholds `-H` headers on an https → http redirect
 (`--send-headers-over-http` opts out), keeps one cookie jar per target, and
-hints on a 4xx/5xx final status. Reserved and documented
+hints on a 4xx/5xx final status. Since 2026-12-17 the `json` writer omits
+each finding's `message` unless `--messages` is given
+(`run.without_messages()`, the sibling of the `--raw` filter); `text` and
+`sarif` always carry the sentence. Reserved and documented
 but not implemented: the `read` verb and its file parsers, `--probe`,
 `--all-hops`, `--include-report-only`, `--unknown-headers`, `--retry`, scope
 exclusions, `-d/--data`, `--ignore-cookie`, and the `ndjson` output format —
@@ -2386,7 +2399,7 @@ the long-form descriptions to land with the SARIF writer's `fullDescription`
 field removed the only thing a verbosity switch would have gated — do not
 reserve one now.
 
-**Tests:** 1252 passing across 686 test functions, 196 of them CLI. `ruff check`
+**Tests:** 1266 passing across 700 test functions, 210 of them CLI. `ruff check`
 clean. No test touches the network, with one deliberate exception: loopback
 `http.server`s on ephemeral ports — the redirect-limit test, and since
 2026-12-15 the downgrade, cookie-jar and request-record tests through

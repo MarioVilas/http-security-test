@@ -147,6 +147,11 @@ def _add_scan(verbs):
         help="include the base64 raw blobs",
     )
     output.add_argument(
+        "--messages",
+        action="store_true",
+        help="include each finding's message in json output; text and sarif always carry it",
+    )
+    output.add_argument(
         "--ignore-cookie",
         metavar="NAME",
         action="append",
